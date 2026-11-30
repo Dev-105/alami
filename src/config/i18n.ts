@@ -536,6 +536,21 @@ const errorDict = {
   lockFallbackStaff: { darja: 'دخل بالكود/كلمة السر', ar: 'الدخول بالرمز/كلمة المرور' },
   lockFallbackCustomer: { darja: 'طفي القفل و كمل', ar: 'أوقف القفل وتابع' },
   lockUnavailable: { darja: 'الجهاز ما بقاش يقدر يتأكد، القفل تحيد باش ما تبلوكاش.', ar: 'لم يعد الجهاز قادرًا على التحقق، أُزيل القفل حتى لا تُحظر.' },
+  diagSupport: { darja: 'المتصفح', ar: 'المتصفح' },
+  diagPermission: { darja: 'الإذن', ar: 'الإذن' },
+  diagWorker: { darja: 'Service Worker', ar: 'Service Worker' },
+  diagSubscription: { darja: 'الاشتراك', ar: 'الاشتراك' },
+  diagServer: { darja: 'مسجل فالسيرفر', ar: 'مسجل في الخادم' },
+  diagLocal: { darja: 'إشعار محلي', ar: 'إشعار محلي' },
+  diagPush: { darja: 'خدمة Push', ar: 'خدمة Push' },
+  diagHintSession: {
+    darja: 'هاد المتصفح داخل بحساب آخر (حلاق/مول الشي). استعمل متصفح ولا بروفيل آخر لكل حساب.',
+    ar: 'هذا المتصفح مسجّل الدخول بحساب آخر (حلاق/مالك). استخدم متصفحًا أو ملفًا شخصيًا مختلفًا لكل حساب.',
+  },
+  diagHintOs: {
+    darja: 'كلشي ✓. إلا ما بانوش جوج إشعارات دابا: سمح لـ Chrome بالإشعارات فإعدادات Windows/التليفون و طفي "Focus/Ne pas déranger".',
+    ar: 'كل شيء ✓. إن لم يظهر إشعاران الآن: اسمح لـ Chrome بالإشعارات في إعدادات Windows/الهاتف وأوقف وضع "عدم الإزعاج".',
+  },
   errUnauthorized: { darja: 'خاصك تدخل من جديد', ar: 'يجب تسجيل الدخول مجددًا' },
 } as const;
 const dict = { ...baseDict, ...errorDict };

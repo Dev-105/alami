@@ -22,6 +22,7 @@ import { BARBER_TOKEN_KEY } from '@/components/ClientLock';
 import { BottomNav, useHashTab } from '@/components/BottomNav';
 import { NotifyPrompt } from '@/components/Notifications';
 import { DeviceLockGate } from '@/components/DeviceLock';
+import { playSound, soundForMovement, useStaffSounds } from '@/lib/sounds';
 import type { PushRole } from '@/lib/push';
 
 const BARBER_PUSH: PushRole = { role: 'barber' };
@@ -211,6 +212,26 @@ export default function BarberDashboard() {
     }, Math.max(calledEnd - Date.now() + 2000, 1500));
     return () => clearTimeout(id);
   }, [calledEnd, reloadLive]);
+
+  // Sounds (barber = staff: preloaded + cached here, never on customer screens).
+  // A NEW ledger line since the last data → cash (credit) or discount (deduction) cue.
+  useStaffSounds();
+  const seenLedger = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const rows = d?.ledger;
+    if (!rows) return;
+    if (!seenLedger.current) {
+      seenLedger.current = new Set(rows.map((r) => r.id)); // first load: remember, no sound
+      return;
+    }
+    const fresh = rows.filter((r) => !seenLedger.current!.has(r.id));
+    rows.forEach((r) => seenLedger.current!.add(r.id));
+    const newest = fresh[0];
+    if (newest) {
+      const s = soundForMovement(newest.type === 'service' ? 'commission' : newest.type, Number(newest.amount));
+      if (s) void playSound(s);
+    }
+  }, [d?.ledger]);
 
   if (!d) {
     return (

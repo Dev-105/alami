@@ -10,6 +10,9 @@ export default function config(phase) {
   return {
     distDir: phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next',
     reactStrictMode: true,
+    // no Next.js corner badge / dev indicator during preview & testing
+    devIndicators: false,
+    poweredByHeader: false,
     eslint: { ignoreDuringBuilds: true },
     async headers() {
       return [

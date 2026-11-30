@@ -17,6 +17,8 @@ export interface PushMessage {
   url: string;
   /** same tag replaces the previous notification on the device instead of stacking */
   tag?: string;
+  /** money movement → open staff tabs play the cash / discount sound */
+  kind?: 'credit' | 'debit';
 }
 export type PushTarget = { ticketId: string } | { barberId: string } | { owner: true };
 
@@ -78,7 +80,7 @@ export async function notify(target: PushTarget, msg: PushMessage, eventKey: str
     await Promise.allSettled(
       (data as SubRow[]).map(async (s) => {
         const lang: Lang = s.lang === 'ar' ? 'ar' : 'darja';
-        const payload = JSON.stringify({ title: msg.title[lang], body: msg.body[lang], url: msg.url, tag: msg.tag ?? eventKey, key: eventKey });
+        const payload = JSON.stringify({ title: msg.title[lang], body: msg.body[lang], url: msg.url, tag: msg.tag ?? eventKey, key: eventKey, kind: msg.kind });
         try {
           await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 60 * 60, urgency: 'high' });
           delivered++;
@@ -190,6 +192,7 @@ export const messages = {
       },
       url: '/barber#wallet',
       tag: 'wallet',
+      kind: type === 'rollover_save' ? undefined : type === 'deduction' || amount < 0 && type !== 'full_payout' && type !== 'partial_payout' ? 'debit' : 'credit',
     };
   },
   ownerDiscount: (barber: string, expected: number, final: number, reason: string | null): PushMessage => ({

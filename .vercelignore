@@ -1,0 +1,10 @@
+# never upload local builds, caches or secrets to Vercel
+.next
+.next-dev
+node_modules
+.env
+.env.local
+.env*.local
+*.tsbuildinfo
+.claude
+run.cmd

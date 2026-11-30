@@ -22,6 +22,7 @@ import { Icon3D } from '@/components/Icon';
 import { NotifyPrompt } from '@/components/Notifications';
 import { PendingExports } from '@/components/admin/PendingExports';
 import { DeviceLockGate } from '@/components/DeviceLock';
+import { useStaffSounds } from '@/lib/sounds';
 import type { PushRole } from '@/lib/push';
 
 const OWNER_PUSH: PushRole = { role: 'owner' };
@@ -37,6 +38,7 @@ export default function AdminDashboard() {
     manualOnly: true, // no background / automatic fetching: owner taps refresh after the 20 s lock
   });
   const inflight = useRef(new Set<string>());
+  useStaffSounds(); // owner = staff: preload + cache transaction sounds
   const [tab, setTab] = useHashTab<Tab>(TAB_IDS, 'overview');
   const nav: NavItem<Tab>[] = [
     { id: 'overview', icon: 'chart', tone: 'amber', label: t('overview') },

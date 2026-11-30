@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { testPush, usePush, type PushRole } from '@/lib/push';
+import { diagnosePush, usePush, type DiagStep, type PushRole } from '@/lib/push';
 import { usePrefs } from './Providers';
 import { Ico, Icon3D } from './Icon';
 import { Button, Toggle } from './ui';
@@ -68,6 +68,16 @@ export function NotifyPrompt({ target }: { target: PushRole }) {
 export function NotificationSetting({ target }: { target: PushRole }) {
   const { t, lang, toast } = usePrefs();
   const push = usePush(target, lang);
+  const [diag, setDiag] = useState<DiagStep[] | null>(null);
+  const stepLabel: Record<DiagStep['id'], I18nKey> = {
+    support: 'diagSupport',
+    permission: 'diagPermission',
+    worker: 'diagWorker',
+    subscription: 'diagSubscription',
+    server: 'diagServer',
+    local: 'diagLocal',
+    push: 'diagPush',
+  };
   return (
     <div>
       <div className="mb-1 flex items-center gap-1.5 text-xs font-bold text-zinc-500">
@@ -103,13 +113,32 @@ export function NotificationSetting({ target }: { target: PushRole }) {
           variant="ghost"
           className="mt-2 w-full"
           onClick={async () => {
-            const r = await testPush(lang);
-            // ok = accepted by the push service; if nothing pops up, the browser / OS is hiding it
-            toast(r.ok ? t('notifTestSent') : `${t('notifTestFailed')} (${r.detail})`, r.ok ? 'ok' : 'err');
+            const steps = await diagnosePush(target, lang);
+            setDiag(steps);
+            const allOk = steps.every((s) => s.ok);
+            toast(allOk ? t('notifTestSent') : t('notifTestFailed'), allOk ? 'ok' : 'err');
           }}
         >
           <Ico name="call" size={14} /> {t('notifTest')}
         </Button>
+      )}
+      {diag && (
+        // step-by-step result: tells exactly where an alert gets lost
+        <ul className="mt-2 space-y-1 rounded-xl bg-zinc-100 p-2 text-[11px] dark:bg-zinc-800">
+          {diag.map((s) => (
+            <li key={s.id} className="flex items-start gap-1.5">
+              <Ico name={s.ok ? 'check' : 'x'} size={12} className={s.ok ? 'mt-0.5 text-emerald-500' : 'mt-0.5 text-red-500'} />
+              <span className="font-bold">{t(stepLabel[s.id])}</span>
+              <span className="num ms-auto truncate text-zinc-500" dir="ltr" title={s.detail}>
+                {s.detail}
+              </span>
+            </li>
+          ))}
+          {diag.find((s) => s.id === 'server' && !s.ok)?.detail.includes('UNAUTHORIZED') && (
+            <li className="pt-1 text-amber-700 dark:text-amber-300">{t('diagHintSession')}</li>
+          )}
+          {diag.every((s) => s.ok) && <li className="pt-1 text-zinc-500">{t('diagHintOs')}</li>}
+        </ul>
       )}
     </div>
   );

@@ -18,6 +18,7 @@ import { BonusCard, type BonusPool, type BonusRule } from '@/components/admin/Bo
 import { ActionButton } from '@/components/ui';
 import { leaveWallet } from '@/lib/walletNav';
 import { DeviceLockGate } from '@/components/DeviceLock';
+import { playSound, useStaffSounds } from '@/lib/sounds';
 
 interface WalletData {
   date: string;
@@ -68,6 +69,7 @@ export default function BarberWalletPage() {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const d = live.data;
+  useStaffSounds(); // owner screen: preload + cache sounds
   // keep the barber switcher visible while another wallet loads
   const [sibs, setSibs] = useState<NonNullable<WalletData['siblings']>>([]);
   useEffect(() => {
@@ -96,6 +98,8 @@ export default function BarberWalletPage() {
         reason,
       });
       toast(t('done'));
+      // owner hands / adds money → cash; ناقص (deduction) → discount; moving to savings → silent
+      if (mode !== 'rollover_save') void playSound(mode === 'deduction' ? 'discount' : 'cash');
       setMode(null);
       live.reload();
     } catch (e) {

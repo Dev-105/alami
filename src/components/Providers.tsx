@@ -1,6 +1,7 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Icon3D } from './Icon';
+import { playSound } from '@/lib/sounds';
 import { alamiConfig, type Lang, type Theme } from '@/config/alami.config';
 import { translate, type I18nKey, errorKeys } from '@/config/i18n';
 import { ApiError } from '@/lib/api';
@@ -98,6 +99,25 @@ export function Providers({ children }: { children: React.ReactNode }) {
     setToasts((x) => [...x, { id, text, kind }]);
     setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), 3500);
   }, []);
+
+  // Push mirrored by the service worker → in-app toast in open tabs (one per event key)
+  // + cash / discount sound for money movements (plays only where staff sounds are enabled).
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const seen = new Set<string>();
+    const onMsg = (e: MessageEvent) => {
+      const m = e.data as { type?: string; title?: string; body?: string; key?: string; kind?: 'credit' | 'debit' };
+      if (m?.type !== 'alami-push' || !m.title) return;
+      if (m.key) {
+        if (seen.has(m.key)) return;
+        seen.add(m.key);
+      }
+      toast(m.body ? `${m.title} — ${m.body}` : m.title, 'info');
+      if (m.kind) void playSound(m.kind === 'credit' ? 'cash' : 'discount');
+    };
+    navigator.serviceWorker.addEventListener('message', onMsg);
+    return () => navigator.serviceWorker.removeEventListener('message', onMsg);
+  }, [toast]);
 
   const value = useMemo<PrefsCtx>(() => {
     const t = (key: I18nKey, vars?: Record<string, string | number>) => translate(lang, key, vars);

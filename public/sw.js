@@ -98,7 +98,7 @@ self.addEventListener('push', (event) => {
       // also tell every open tab (in-app toast) – covers OS/browser settings that hide system alerts
       self.clients
         .matchAll({ type: 'window', includeUncontrolled: true })
-        .then((list) => list.forEach((c) => c.postMessage({ type: 'alami-push', title: data.title, body: data.body, url: data.url, key: data.key }))),
+        .then((list) => list.forEach((c) => c.postMessage({ type: 'alami-push', title: data.title, body: data.body, url: data.url, key: data.key, kind: data.kind }))),
       self.registration.showNotification(data.title || 'النوبة', {
       body: data.body || '',
       icon: '/icons/icon-192.png',

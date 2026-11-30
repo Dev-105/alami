@@ -5,6 +5,7 @@ import { Button, Card, Field, Input, Toggle } from '@/components/ui';
 import { Ico, Icon3D } from '@/components/Icon';
 import { apiPost } from '@/lib/api';
 import { money } from '@/lib/format';
+import { playSound } from '@/lib/sounds';
 
 export interface BonusRule {
   min_amount: number;
@@ -53,6 +54,7 @@ export function BonusCard({
     try {
       await apiPost('/api/admin/action', { barberId, ...body });
       toast(t('done'));
+      if (body.type === 'add_bonus_today' || body.type === 'flush_bonus') void playSound('cash'); // money added
       onChanged();
     } catch (e) {
       toast(errText(e), 'err');

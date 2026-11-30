@@ -7,6 +7,7 @@ import { fmtDateTime } from '@/lib/time';
 import { alamiConfig } from '@/config/alami.config';
 import type { I18nKey } from '@/config/i18n';
 import { nameMaps, type Act, type AdminData } from './shared';
+import { playSound } from '@/lib/sounds';
 import { Ico } from '../Icon';
 
 const catKey: Record<string, I18nKey> = {
@@ -73,7 +74,7 @@ export function ExpensesPanel({ data, act }: { data: AdminData; act: Act }) {
                       <Badge tone="green"><Ico name="check" size={12} /> {t('reimbursed')}</Badge>
                     ) : (
                       <span className="inline-flex gap-1">
-                        <Button size="sm" variant="soft" onClick={() => act({ type: 'reimburse_expense', id: e.id, toWallet: true }).catch(() => {})}>
+                        <Button size="sm" variant="soft" onClick={() => act({ type: 'reimburse_expense', id: e.id, toWallet: true }).then(() => playSound('cash')).catch(() => {})}>
                           <Ico name="wallet" /> {t('reimburseToWallet')}
                         </Button>
                         <Button size="sm" variant="ghost" onClick={() => act({ type: 'reimburse_expense', id: e.id, toWallet: false }).catch(() => {})}>
