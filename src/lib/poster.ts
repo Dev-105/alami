@@ -231,10 +231,9 @@ export async function renderPoster(canvas: HTMLCanvasElement, info: PosterInfo) 
   ctx.fillStyle = C.amber;
   ctx.fillRect(0, FOOT, W, 14);
   const urlShort = info.url.replace(/^https?:\/\//, '');
-  fitText(ctx, urlShort, cx, FOOT + 115, W - 300, 66, 800, '#fafafa', 'ltr');
-  // hours wrapped in LTR isolates so "09:00 – 22:00" never flips inside the Arabic line
-  const meta = [info.hours ? `${t.hours}: ⁦${info.hours}⁩` : '', info.address ?? ''].filter(Boolean).join('  ·  ');
-  if (meta) fitText(ctx, meta, cx, FOOT + 200, W - 300, 52, 600, '#a1a1aa');
+  // hours live on the LTR line so "09:00 – 22:00" can never flip inside Arabic text
+  fitText(ctx, [urlShort, info.hours].filter(Boolean).join('   ·   '), cx, FOOT + 115, W - 300, 66, 800, '#fafafa', 'ltr');
+  if (info.address) fitText(ctx, info.address, cx, FOOT + 200, W - 300, 52, 600, '#a1a1aa');
 }
 
 /** Download the rendered canvas as an exact A4 (210 × 297 mm) print-ready PDF. */
