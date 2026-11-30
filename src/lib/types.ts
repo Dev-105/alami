@@ -1,0 +1,236 @@
+export type ChairStatus = 'available' | 'on_break' | 'closed';
+export type TicketStatus = 'waiting' | 'called' | 'in_service' | 'done' | 'cancelled' | 'no_show';
+export const ACTIVE_STATUSES: TicketStatus[] = ['waiting', 'called', 'in_service'];
+
+export interface Branch {
+  id: string;
+  name: string;
+  slug: string;
+  address: string | null;
+  location_url: string | null;
+  phone: string | null;
+  open_time: string;
+  close_time: string;
+  default_slot_minutes: number;
+  next_day_booking_enabled: boolean;
+  is_active: boolean;
+}
+
+export interface Barber {
+  id: string;
+  branch_id: string;
+  display_name: string;
+  chair_number: number;
+  barber_qr_code: string;
+  commission_rate: number;
+  chair_status: ChairStatus;
+  is_present_today: boolean;
+  is_active: boolean;
+  is_frozen: boolean;
+  wallet_balance: number;
+  saved_rollover_balance: number;
+  /** Barber-chosen waiting time for a called client (migration 004). */
+  grace_minutes?: number;
+  /** Only sent to the owner: secret for the barber's quick-login QR. */
+  login_token?: string;
+}
+
+export interface ServiceBubble {
+  id: string;
+  branch_id: string;
+  name_darja: string;
+  name_ar: string;
+  emoji: string | null;
+  duration_minutes: number;
+  price: number;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export interface SpecialOffer {
+  id: string;
+  branch_id: string;
+  title_darja: string;
+  title_ar: string;
+  description_darja: string | null;
+  description_ar: string | null;
+  days_of_week: number[] | null;
+  start_time: string | null;
+  end_time: string | null;
+  price: number;
+  duration_minutes: number;
+  included_service_ids: string[];
+  valid_from: string | null;
+  valid_to: string | null;
+  is_active: boolean;
+  show_to_clients: boolean;
+}
+
+export interface ScheduleRule {
+  id: string;
+  barber_id: string;
+  kind: 'break' | 'away_until_close';
+  label: 'morning' | 'lunch' | 'evening' | 'custom' | 'away';
+  start_time: string;
+  end_time: string | null;
+  days_of_week: number[] | null;
+  effective_from: string;
+  effective_to: string | null;
+  is_active: boolean;
+}
+
+export interface DayOff {
+  id: string;
+  barber_id: string;
+  start_date: string;
+  end_date: string;
+  reason: string | null;
+}
+
+export interface QueueTicket {
+  id: string;
+  branch_id: string;
+  barber_id: string;
+  ticket_code: string;
+  queue_number: number;
+  service_date: string;
+  client_name: string;
+  client_phone: string | null;
+  is_walk_in: boolean;
+  is_booking: boolean;
+  requested_slot_at: string | null;
+  sort_at: string;
+  service_ids: string[];
+  offer_id: string | null;
+  duration_minutes: number;
+  expected_price: number;
+  status: TicketStatus;
+  base_estimated_at: string | null;
+  current_estimated_at: string | null;
+  early_possible_at: string | null;
+  called_at: string | null;
+  /** Grace copied when the ticket was called. */
+  grace_minutes?: number | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string;
+}
+
+export interface Transaction {
+  id: string;
+  branch_id: string;
+  barber_id: string;
+  ticket_id: string | null;
+  client_name: string | null;
+  service_ids: string[];
+  offer_id: string | null;
+  description: string | null;
+  expected_price: number;
+  final_price: number;
+  commission_rate: number;
+  commission_amount: number;
+  shop_share_amount: number;
+  baksheesh_amount: number;
+  /** Hidden owner bonus folded into the barber payout (never shown to barbers). */
+  bonus_amount: number;
+  discrepancy_type: 'none' | 'decrease' | 'increase';
+  discrepancy_reason: string | null;
+  business_date: string;
+  created_at: string;
+}
+
+export interface PriceLog {
+  id: string;
+  transaction_id: string;
+  branch_id: string;
+  barber_id: string;
+  old_price: number;
+  new_price: number;
+  old_baksheesh: number;
+  new_baksheesh: number;
+  reason: string | null;
+  edited_by: string;
+  created_at: string;
+}
+
+export interface ShopExpense {
+  id: string;
+  branch_id: string;
+  barber_id: string | null;
+  description: string;
+  category: string;
+  amount: number;
+  paid_by: 'shop_cash' | 'barber_pocket' | 'owner';
+  reimbursed: boolean;
+  expense_date: string;
+  created_at: string;
+}
+
+export interface WalletAdjustment {
+  id: string;
+  barber_id: string;
+  branch_id: string;
+  type: string;
+  amount: number;
+  savings_delta: number;
+  balance_after: number;
+  reason: string | null;
+  note: string | null;
+  created_by: string;
+  business_date: string;
+  created_at: string;
+}
+
+export interface MonthlyArchive {
+  id: string;
+  branch_id: string;
+  year: number;
+  month: number;
+  transactions_count: number;
+  total_revenue: number;
+  total_commission: number;
+  total_shop_share: number;
+  total_baksheesh: number;
+  total_bonus?: number;
+  total_expenses: number;
+  net_profit: number;
+  barber_breakdown: { barber_id: string; display_name: string; count: number; revenue: number; commission: number; baksheesh: number }[];
+  archived_at: string;
+}
+
+/** A time block on a barber's day (epoch ms). */
+export interface Block {
+  start: number;
+  end: number;
+  kind: 'break' | 'away';
+  label: string;
+}
+
+/** Anonymous timeline entry shown to clients (no names). */
+export interface PublicQueueItem {
+  id: string;
+  number: number;
+  status: TicketStatus;
+  startAt: number;
+  endAt: number;
+  earlyAt: number;
+  duration: number;
+  isBooking: boolean;
+  isWalkIn: boolean;
+  beyondClosing: boolean;
+}
+
+export interface PublicBarberDay {
+  id: string;
+  display_name: string;
+  chair_number: number;
+  chair_status: ChairStatus;
+  available: boolean;
+  waitingCount: number;
+  nextFreeAt: number;
+  openAt: number;
+  closeAt: number;
+  queue: PublicQueueItem[];
+  blocks: Block[];
+  acceptingToday: boolean;
+}

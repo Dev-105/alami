@@ -1,0 +1,24 @@
+{
+  "name": "Alami · النوبة",
+  "short_name": "النوبة",
+  "description": "شد النوبة ديالك فالصالون من التليفون – Barbershop queue",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "dir": "rtl",
+  "lang": "ar-MA",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "categories": ["business", "lifestyle", "productivity"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "فضاء الحلاق", "url": "/barber", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "لوحة المالك", "url": "/admin", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

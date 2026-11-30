@@ -1,0 +1,90 @@
+import { handler, ok, requireBarber } from '@/lib/server/http';
+import { db, must } from '@/lib/server/supabase';
+import { getBarber, getBranch, getBranchCatalog, intakeCutoff, loadBarberDay, queueHead, serveBlock, today, toPublicDay } from '@/lib/server/data';
+import { offerActiveAt, offerValidOn } from '@/lib/schedule';
+import { minutesOfDay } from '@/lib/time';
+import { alamiConfig } from '@/config/alami.config';
+import type { Transaction, WalletAdjustment } from '@/lib/types';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * Everything the barber dashboard needs (client names included – barber only).
+ * Money is shown as ONE "payout" per service: commission split %, hidden bonus
+ * and tips are never sent to the barber.
+ */
+export const GET = handler(async () => {
+  const id = await requireBarber();
+  const barber = await getBarber(id);
+  const branch = await getBranch(barber.branch_id);
+  const date = today();
+  const [day, catalog, txs, expenses, ledger] = await Promise.all([
+    loadBarberDay(barber, branch, date),
+    getBranchCatalog(branch.id),
+    db().from('transactions').select('*').eq('barber_id', id).eq('business_date', date).order('created_at', { ascending: false }),
+    db().from('shop_expenses').select('*').eq('branch_id', branch.id).eq('expense_date', date).order('created_at', { ascending: false }),
+    db().from('wallet_adjustments').select('*').eq('barber_id', id).order('created_at', { ascending: false }).limit(60),
+  ]);
+  const pub = toPublicDay(day);
+  const names = Object.fromEntries(day.tickets.map((t) => [t.id, t.client_name]));
+  const nowMin = minutesOfDay();
+  const closingThreshold = day.closeAt - alamiConfig.timing.closingAlertMinutes * 60_000;
+
+  const transactions = (must(txs) as Transaction[]).map((x) => ({
+    id: x.id,
+    client_name: x.client_name,
+    description: x.description,
+    expected_price: x.expected_price,
+    final_price: x.final_price,
+    payout: Math.round((Number(x.commission_amount) + Number(x.bonus_amount ?? 0) + Number(x.baksheesh_amount ?? 0)) * 100) / 100,
+    discrepancy_type: x.discrepancy_type,
+    discrepancy_reason: x.discrepancy_reason,
+    business_date: x.business_date,
+    created_at: x.created_at,
+  }));
+
+  // Merge rows of the same service (commission + later bonus top-up) into one line.
+  const merged: Pick<WalletAdjustment, 'id' | 'type' | 'amount' | 'balance_after' | 'reason' | 'business_date' | 'created_at'>[] = [];
+  const byTx = new Map<string, (typeof merged)[number]>();
+  for (const r of [...(must(ledger) as (WalletAdjustment & { transaction_id: string | null })[])].reverse()) {
+    const type = r.type === 'commission' || r.type === 'price_edit' ? 'service' : r.type;
+    const row = { id: r.id, type, amount: Number(r.amount), balance_after: Number(r.balance_after), reason: r.reason, business_date: r.business_date, created_at: r.created_at };
+    const prev = r.transaction_id && type === 'service' ? byTx.get(r.transaction_id) : undefined;
+    if (prev) {
+      prev.amount = Math.round((prev.amount + row.amount) * 100) / 100;
+      prev.balance_after = row.balance_after;
+    } else {
+      merged.push(row);
+      if (r.transaction_id && type === 'service') byTx.set(r.transaction_id, row);
+    }
+  }
+  merged.reverse();
+
+  const { commission_rate: _hidden, ...publicBarber } = barber;
+  void _hidden;
+
+  return ok({
+    serverNow: Date.now(),
+    graceMinutes: barber.grace_minutes ?? alamiConfig.timing.graceMinutes,
+    graceOptions: alamiConfig.timing.graceOptions,
+    barber: publicBarber,
+    branch: { id: branch.id, name: branch.name, slug: branch.slug, open_time: branch.open_time, close_time: branch.close_time },
+    day: pub,
+    tickets: day.tickets,
+    names,
+    rules: day.rules,
+    daysOff: day.daysOff,
+    dayOff: day.dayOff ?? null,
+    intakeCutoff: intakeCutoff(day),
+    // Why calling / walk-ins are blocked right now (null = allowed) + the only client that may be called/started
+    serveBlock: { call: serveBlock(day, branch, 'call'), walkin: serveBlock(day, branch, 'walkin') },
+    headId: queueHead(day)?.id ?? null,
+    closingAlert: day.est.ordered.length > 0 && day.est.queueEndsAt >= closingThreshold,
+    queueEndsAt: day.est.queueEndsAt,
+    services: catalog.services,
+    offers: catalog.offers.filter((o) => offerValidOn(o, date)).map((o) => ({ ...o, activeNow: offerActiveAt(o, date, nowMin) })),
+    transactions,
+    expenses: must(expenses),
+    ledger: merged.slice(0, 40),
+  });
+});

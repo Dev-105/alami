@@ -1,0 +1,245 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
+}
+
+html,
+body {
+  @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  min-height: 100dvh;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900;
+  }
+  .input {
+    @apply w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-base outline-none transition
+      placeholder:text-zinc-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30
+      dark:border-zinc-700 dark:bg-zinc-950 dark:placeholder:text-zinc-500;
+  }
+  .label {
+    @apply mb-1 block text-sm font-medium text-zinc-600 dark:text-zinc-400;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+}
+
+/* ---------- 3D icon tiles ---------- */
+.icon3d {
+  --c1: #fcd34d;
+  --c2: #d97706;
+  --glyph: #1c1917;
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(145deg, var(--c1) 0%, var(--c2) 100%);
+  box-shadow:
+    inset 0 2px 1px rgba(255, 255, 255, 0.55),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.25),
+    0 6px 14px -4px var(--c2),
+    0 2px 3px rgba(0, 0, 0, 0.25);
+  transform: translateZ(0);
+}
+.icon3d::before {
+  /* glossy top reflection */
+  content: '';
+  position: absolute;
+  inset: 2px 3px 50% 3px;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+.icon3d-glyph {
+  position: relative;
+  color: var(--glyph);
+  filter: drop-shadow(0 1.5px 0 rgba(255, 255, 255, 0.35)) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
+}
+.icon3d-amber { --c1: #fde68a; --c2: #d97706; --glyph: #422006; }
+.icon3d-green { --c1: #6ee7b7; --c2: #059669; --glyph: #022c22; }
+.icon3d-red { --c1: #fca5a5; --c2: #dc2626; --glyph: #450a0a; }
+.icon3d-blue { --c1: #93c5fd; --c2: #2563eb; --glyph: #0b1a3d; }
+.icon3d-sky { --c1: #7dd3fc; --c2: #0284c7; --glyph: #082f49; }
+.icon3d-violet { --c1: #c4b5fd; --c2: #7c3aed; --glyph: #1e0b46; }
+.icon3d-zinc { --c1: #e4e4e7; --c2: #71717a; --glyph: #18181b; }
+html.dark .icon3d-zinc { --c1: #52525b; --c2: #27272a; --glyph: #fafafa; }
+
+/* ---------- chart palette (validated: dataviz validate_palette.js, light + dark) ---------- */
+:root {
+  --series-1: #2a78d6; /* blue   */
+  --series-2: #eb6834; /* orange */
+  --series-3: #1baf7a; /* aqua   */
+  --series-4: #eda100; /* yellow */
+  --chart-grid: #e4e4e7;
+}
+html.dark {
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --chart-grid: #27272a;
+}
+
+/* ---------- 3D buttons (subtle): gradient, top highlight, bottom lip, press ---------- */
+.btn3d {
+  position: relative;
+  transition: transform 0.08s ease, box-shadow 0.12s ease, filter 0.12s ease;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.18),
+    0 3px 0 var(--lip, rgba(0, 0, 0, 0.18)),
+    0 6px 12px -6px rgba(0, 0, 0, 0.45);
+}
+.btn3d:hover:not(:disabled) { filter: brightness(1.05); }
+.btn3d:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.15),
+    0 1px 0 var(--lip, rgba(0, 0, 0, 0.18)),
+    0 2px 6px -4px rgba(0, 0, 0, 0.45);
+}
+.btn3d-primary { background: linear-gradient(180deg, #fcd34d, #f59e0b); color: #18181b; --lip: #b45309; }
+.btn3d-success { background: linear-gradient(180deg, #34d399, #059669); color: #fff; --lip: #065f46; }
+.btn3d-danger { background: linear-gradient(180deg, #f87171, #dc2626); color: #fff; --lip: #991b1b; }
+.btn3d-soft { background: linear-gradient(180deg, #ffffff, #e4e4e7); color: #18181b; --lip: #a1a1aa; }
+html.dark .btn3d-soft { background: linear-gradient(180deg, #3f3f46, #27272a); color: #fafafa; --lip: #09090b; }
+.btn3d-soft-active {
+  background: linear-gradient(180deg, #fcd34d, #f59e0b);
+  color: #18181b;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 2px 0 #b45309;
+}
+/* Bank-style balance pill (barber header): embossed card look */
+.balance-pill {
+  display: inline-flex;
+  align-items: center;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+.balance-pill-pos {
+  background: linear-gradient(160deg, #6ee7b7 0%, #10b981 45%, #047857 100%);
+  color: #fff;
+  --lip: #065f46;
+}
+.balance-pill-neg {
+  background: linear-gradient(160deg, #fca5a5 0%, #ef4444 45%, #b91c1c 100%);
+  color: #fff;
+  --lip: #7f1d1d;
+}
+
+/* Cards get a faint 3D lift */
+.card { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 8px 24px -16px rgba(0, 0, 0, 0.45); }
+
+/* Any disabled / busy control: clear "not allowed" cursor on desktop */
+button:disabled,
+[aria-busy='true'],
+fieldset:disabled button,
+fieldset:disabled input {
+  cursor: not-allowed;
+}
+
+/* ---------- shimmer skeleton (initial verification) ---------- */
+.shimmer {
+  position: relative;
+  overflow: hidden;
+  background: #e4e4e7;
+}
+html.dark .shimmer {
+  background: #18181b;
+}
+.shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: shimmer 1.3s ease-in-out infinite;
+}
+html.dark .shimmer::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.07), transparent);
+}
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer::after {
+    animation: none;
+  }
+}
+
+/* ---------- scrollbars ----------
+ * Horizontal strips (chips, tabs, pill rows) and touch devices: no visible bars
+ * (gesture scrolling stays). Desktop vertical scrolling: thin bar in Alami colours. */
+.overflow-x-auto,
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.overflow-x-auto::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+@media (pointer: coarse) {
+  * {
+    scrollbar-width: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
+  }
+}
+@media (pointer: fine) {
+  html,
+  .overflow-y-auto {
+    scrollbar-width: thin;
+    scrollbar-color: #f59e0b55 transparent;
+  }
+  html.dark,
+  html.dark .overflow-y-auto {
+    scrollbar-color: #f59e0b44 transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #f59e0b55;
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #f59e0b99;
+    background-clip: padding-box;
+  }
+}
+
+/* Hide number spinners */
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
