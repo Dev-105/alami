@@ -42,6 +42,14 @@ export function BranchesPanel({ data, act }: { data: AdminData; act: Act }) {
               </Badge>
             </div>
             <SalonQr slug={b.slug} />
+            {/* A4 promotional poster with this salon's QR → print-ready PDF */}
+            <Link
+              href={`/admin/poster/${b.slug}`}
+              onClick={rememberReturn}
+              className="btn3d btn3d-primary mt-3 inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm font-bold"
+            >
+              <Ico name="qr" size={14} /> {t('posterButton')}
+            </Link>
           </Card>
         ))}
       </div>
