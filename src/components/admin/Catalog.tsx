@@ -114,7 +114,7 @@ function ServiceModal({ value, onClose, act }: { value: Partial<ServiceBubble>; 
           </Field>
         </div>
         <Toggle checked={f.is_active !== false} onChange={(v) => set('is_active', v)} label={t('active')} />
-        <Button className="w-full" onClick={() => act({ type: 'upsert_service', ...f }).then(onClose).catch(() => {})}>
+        <Button className="w-full" onClick={() => act({ type: 'upsert_service', ...f }).then(onClose).catch(() => null)}>
           {t('save')}
         </Button>
       </div>
@@ -195,11 +195,11 @@ function OfferModal({ value, services, onClose, act }: { value: Partial<SpecialO
         <Toggle checked={f.show_to_clients !== false} onChange={(v) => set('show_to_clients', v)} label={t('showToClients')} />
       </div>
       <div className="mt-4 flex gap-2">
-        <Button className="flex-1" onClick={() => act({ type: 'upsert_offer', ...f }).then(onClose).catch(() => {})}>
+        <Button className="flex-1" onClick={() => act({ type: 'upsert_offer', ...f }).then(onClose).catch(() => null)}>
           {t('save')}
         </Button>
         {f.id && (
-          <Button variant="danger" onClick={async () => (await ask({ message: t('confirmDelete'), danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_offer', id: f.id }).then(onClose).catch(() => {})}>
+          <Button variant="danger" onClick={async () => (await ask({ message: t('confirmDelete'), danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_offer', id: f.id }).then(onClose).catch(() => null)}>
             <Ico name="trash" />           </Button>
         )}
       </div>

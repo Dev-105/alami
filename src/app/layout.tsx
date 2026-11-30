@@ -4,19 +4,54 @@ import { alamiConfig } from '@/config/alami.config';
 import { Providers } from '@/components/Providers';
 import { SwRegister } from '@/components/SwRegister';
 import { EntryGate } from '@/components/ClientLock';
+import { ConsoleBrand } from '@/components/ConsoleBrand';
+import { SITE, siteUrl } from '@/lib/site';
 
+// SEO + link previews (WhatsApp, Facebook, X, Telegram, iMessage…). Relative URLs below are
+// resolved against metadataBase, so og:image / canonical are always absolute.
 export const metadata: Metadata = {
-  title: `${alamiConfig.brand.name} · ${alamiConfig.brand.nameAr}`,
-  description: alamiConfig.brand.tagline.darja,
+  metadataBase: new URL(siteUrl()),
+  title: { default: SITE.title, template: `%s · ${SITE.name}` },
+  description: SITE.description,
+  keywords: [...SITE.keywords],
+  applicationName: SITE.name,
+  authors: [{ name: 'Alami' }],
+  creator: 'Alami',
+  publisher: 'Alami',
+  category: 'business',
   manifest: '/manifest.webmanifest',
-  applicationName: `${alamiConfig.brand.name} ${alamiConfig.brand.nameAr}`,
+  alternates: { canonical: '/', languages: { 'ar-MA': '/', ar: '/' } },
+  openGraph: {
+    type: 'website',
+    siteName: SITE.name,
+    title: SITE.title,
+    description: SITE.shortDescription,
+    url: '/',
+    locale: SITE.locale,
+    alternateLocale: [...SITE.alternateLocales],
+    images: [{ ...SITE.ogImage }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: SITE.title,
+    description: SITE.shortDescription,
+    images: [{ url: SITE.ogImage.url, alt: SITE.ogImage.alt }],
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, 'max-image-preview': 'large', 'max-snippet': -1, 'max-video-preview': -1 },
+  },
+  formatDetection: { telephone: false, email: false, address: false },
   appleWebApp: { capable: true, title: alamiConfig.brand.nameAr, statusBarStyle: 'black-translucent' },
   icons: {
     icon: [
       { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
       { url: '/icons/icon.svg', type: 'image/svg+xml' },
     ],
-    apple: '/icons/apple-touch-icon.png',
+    shortcut: '/icons/icon-192.png',
+    apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
 };
 
@@ -51,6 +86,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <EntryGate>{children}</EntryGate>
         </Providers>
         <SwRegister />
+        <ConsoleBrand />
       </body>
     </html>
   );

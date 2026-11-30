@@ -384,6 +384,8 @@ export default function BarberDashboard() {
                   return (
                     <li
                       key={tk.id}
+                      // stable name → after call/start/complete the row glides to its new place
+                      style={{ viewTransitionName: `q-${tk.id}` }}
                       className={cx(
                         'rounded-2xl border p-3',
                         tk.status === 'in_service'
@@ -495,7 +497,7 @@ export default function BarberDashboard() {
               {d.transactions.length === 0 && <p className="text-sm text-zinc-500">—</p>}
               <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
                 {d.transactions.map((x) => (
-                  <li key={x.id} className="flex items-center gap-2 py-2 text-sm">
+                  <li key={x.id} className="flex items-center gap-2 py-2 text-sm" style={{ viewTransitionName: `tx-${x.id}` }}>
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-bold">
                         {x.client_name || '—'} · {x.description}
@@ -773,8 +775,9 @@ function WalkInModal({ open, onClose, services, offers, onSubmit }: { open: bool
           disabled={busy || !name.trim()}
           onClick={async () => {
             setBusy(true);
-            await onSubmit({ name: name.trim(), serviceIds, offerId }).catch(() => {});
+            const ok = await onSubmit({ name: name.trim(), serviceIds, offerId }).then(() => true, () => false);
             setBusy(false);
+            return ok;
           }}
         >
           <Ico name="plus" /> {t('add')}
@@ -849,8 +852,9 @@ function CompleteModal({
           disabled={busy || !(fp >= 0) || finalPrice === '' || (decrease && !reason.trim())}
           onClick={async () => {
             setBusy(true);
-            await onSubmit({ serviceIds, offerId, finalPrice: fp, reason }).catch(() => {});
+            const ok = await onSubmit({ serviceIds, offerId, finalPrice: fp, reason }).then(() => true, () => false);
             setBusy(false);
+            return ok;
           }}
         >
           <Ico name="check" /> {t('complete')} · {money(fp || 0)}
@@ -883,8 +887,9 @@ function EditPriceModal({ tx, onClose, onSubmit }: { tx: BarberTx; onClose: () =
           disabled={busy || price === '' || (lower && !reason.trim())}
           onClick={async () => {
             setBusy(true);
-            await onSubmit({ newPrice: Number(price), reason }).catch(() => {});
+            const ok = await onSubmit({ newPrice: Number(price), reason }).then(() => true, () => false);
             setBusy(false);
+            return ok;
           }}
         >
           {t('save')}
@@ -972,8 +977,9 @@ function BreakModal({ kind, onClose, onSubmit }: { kind: 'break' | 'away'; onClo
           disabled={busy}
           onClick={async () => {
             setBusy(true);
-            await onSubmit({ kind: kind === 'away' ? 'away_until_close' : 'break', label, start, end, days, applyToday }).catch(() => {});
+            const ok = await onSubmit({ kind: kind === 'away' ? 'away_until_close' : 'break', label, start, end, days, applyToday }).then(() => true, () => false);
             setBusy(false);
+            return ok;
           }}
         >
           {t('save')}
@@ -1009,8 +1015,9 @@ function DayOffModal({ open, onClose, onSubmit }: { open: boolean; onClose: () =
           disabled={busy}
           onClick={async () => {
             setBusy(true);
-            await onSubmit({ start, end, reason }).catch(() => {});
+            const ok = await onSubmit({ start, end, reason }).then(() => true, () => false);
             setBusy(false);
+            return ok;
           }}
         >
           {t('save')}
@@ -1064,8 +1071,9 @@ function ExpenseModal({ open, onClose, onSubmit }: { open: boolean; onClose: () 
           disabled={busy || !description.trim() || !(Number(amount) > 0)}
           onClick={async () => {
             setBusy(true);
-            await onSubmit({ description: description.trim(), amount: Number(amount), category, paidBy }).catch(() => {});
+            const ok = await onSubmit({ description: description.trim(), amount: Number(amount), category, paidBy }).then(() => true, () => false);
             setBusy(false);
+            return ok;
           }}
         >
           {t('save')}

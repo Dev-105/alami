@@ -76,7 +76,7 @@ export function ReportsPanel({ data, act }: { data: AdminData; act: Act }) {
           <Field label={t('date')}>
             <Input type="date" value={day} max={data.today} onChange={(e) => setDay(e.target.value)} dir="ltr" />
           </Field>
-          <Button onClick={() => download(day, day).catch(() => {})} disabled={!day}>
+          <Button onClick={() => download(day, day).catch(() => null)} disabled={!day}>
             <Ico name="excel" /> {reportFileName(day, day, branchId ? data.branches.find((b) => b.id === branchId)?.slug : undefined)}
           </Button>
         </div>
@@ -92,7 +92,7 @@ export function ReportsPanel({ data, act }: { data: AdminData; act: Act }) {
         <Button
           size="sm"
           variant="soft"
-          onClick={async () => (await ask({ message: t('abuseClearConfirm'), confirmLabel: t('abuseClear') })) && act({ type: 'clear_client_blocks' }).catch(() => {})}
+          onClick={async () => (await ask({ message: t('abuseClearConfirm'), confirmLabel: t('abuseClear') })) && act({ type: 'clear_client_blocks' }).catch(() => null)}
         >
           <Ico name="regenerate" /> {t('abuseClear')}
         </Button>

@@ -174,12 +174,12 @@ function ConfirmDialog({
     return () => window.removeEventListener('keydown', k);
   }, [onAnswer]);
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onClick={() => onAnswer(false)}>
+    <div className="modal-in fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onClick={() => onAnswer(false)}>
       <div
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="alami-confirm-title"
-        className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl dark:bg-zinc-900"
+        className="panel-in w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl dark:bg-zinc-900"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-3 flex justify-center">

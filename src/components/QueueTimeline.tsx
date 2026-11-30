@@ -58,7 +58,7 @@ export function QueueTimeline({
         const mine = it.id === highlightId;
         const inChair = it.status === 'in_service';
         return (
-          <li key={it.id} className="relative">
+          <li key={it.id} className="relative" style={{ viewTransitionName: `tl-${it.id}` }}>
             <span
               className={cx(
                 'absolute -start-[23px] top-4 h-3 w-3 rounded-full',

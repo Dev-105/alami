@@ -16,8 +16,12 @@ export function MiniSpinner({ className }: { className?: string }) {
  * Tracks one async action: `run(fn)` ignores re-entry while pending
  * (prevents double submits) and exposes `pending` for spinners.
  */
+/** How long a control shows its ✓ 'acknowledged' state (still locked) before settling back. */
+const SETTLE_MS = 450;
+
 export function usePending() {
   const [pending, setPending] = useState(false);
+  const [done, setDone] = useState(false);
   const lock = useRef(false);
   const run = useCallback(<T,>(fn: () => T | Promise<T>): Promise<T | undefined> | T | undefined => {
     if (lock.current) return undefined;
@@ -25,12 +29,31 @@ export function usePending() {
     if (!isPromise(r)) return r;
     lock.current = true;
     setPending(true);
-    return r.finally(() => {
-      lock.current = false;
-      setPending(false);
-    });
+    let ok = true;
+    return r
+      .then(
+        (v) => {
+          ok = v !== null && v !== false; // handlers return null/false when they swallowed a failure
+          return v;
+        },
+        (e) => {
+          ok = false;
+          throw e;
+        },
+      )
+      .finally(() => {
+        setPending(false);
+        if (ok) {
+          // near-instant: acknowledged ✓, then a clean settle (still locked → no repeated taps)
+          setDone(true);
+          setTimeout(() => {
+            setDone(false);
+            lock.current = false;
+          }, SETTLE_MS);
+        } else lock.current = false;
+      });
   }, []);
-  return { pending, run };
+  return { pending, done, run };
 }
 
 /**
@@ -53,8 +76,8 @@ export function Button({
   loading?: boolean;
   onClick?: (e: React.MouseEvent<HTMLButtonElement>) => unknown;
 }) {
-  const { pending, run } = usePending();
-  const busy = pending || !!loading;
+  const { pending, done, run } = usePending();
+  const busy = pending || !!loading || done;
   // 3D look (globals.css → .btn3d) for solid variants; ghost stays flat.
   const v = {
     primary: 'btn3d btn3d-primary',
@@ -88,7 +111,7 @@ export function Button({
         className,
       )}
     >
-      {busy && <MiniSpinner />}
+      {done ? <Ico name="check" size={16} className="settle-pop" /> : busy && <MiniSpinner />}
       {children}
     </button>
   );
@@ -144,18 +167,23 @@ export function ActionButton({
   iconOnly,
   ...p
 }: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onClick'> & { onClick: () => unknown; iconOnly?: boolean }) {
-  const { pending, run } = usePending();
+  const { pending, done, run } = usePending();
   return (
     <button
       type="button"
       {...p}
-      disabled={disabled || pending}
+      data-done={done || undefined}
+      disabled={disabled || pending || done}
       aria-busy={pending || undefined}
       onClick={() => run(onClick)}
-      className={cx(className, 'disabled:cursor-not-allowed disabled:opacity-60')}
+      className={cx(className, 'disabled:cursor-not-allowed', !done && 'disabled:opacity-60')}
     >
-      {pending && <MiniSpinner className={iconOnly ? '' : 'me-1'} />}
-      {!(pending && iconOnly) && children}
+      {pending ? (
+        <MiniSpinner className={iconOnly ? '' : 'me-1'} />
+      ) : done ? (
+        <Ico name="check" size={14} className={cx('settle-pop text-emerald-500', !iconOnly && 'me-1')} />
+      ) : null}
+      {!((pending || done) && iconOnly) && children}
     </button>
   );
 }
@@ -205,23 +233,49 @@ export function Modal({
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [open, onClose, locked]);
-  if (!open) return null;
+
+  // Ease out instead of vanishing: keep the last content on screen for the 150 ms exit.
+  const [shown, setShown] = useState(open);
+  const [leaving, setLeaving] = useState(false);
+  const last = useRef<{ title: React.ReactNode; children: React.ReactNode }>({ title, children });
+  if (open) last.current = { title, children };
+  useEffect(() => {
+    if (open) {
+      setShown(true);
+      setLeaving(false);
+      return;
+    }
+    if (!shown) return;
+    setLeaving(true);
+    const id = setTimeout(() => {
+      setShown(false);
+      setLeaving(false);
+    }, 150);
+    return () => clearTimeout(id);
+  }, [open, shown]);
+  if (!open && !shown) return null;
+  const view = open ? { title, children } : last.current;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={() => !locked && onClose()}>
+    <div
+      className={cx('fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4', leaving ? 'modal-out pointer-events-none' : 'modal-in')}
+      onClick={() => !locked && onClose()}
+    >
       <div
         className={cx(
           'max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-xl dark:bg-zinc-900 sm:rounded-3xl',
           wide ? 'sm:max-w-2xl' : 'sm:max-w-md',
+          leaving ? 'panel-out' : 'panel-in',
         )}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between gap-2">
-          <h2 className="text-lg font-extrabold">{title}</h2>
+          <h2 className="text-lg font-extrabold">{view.title}</h2>
           <button onClick={onClose} disabled={locked} className="rounded-lg px-2 py-1 text-xl text-zinc-500 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-800" aria-label="close">
             <Ico name="x" />
           </button>
         </div>
-        {children}
+        {view.children}
       </div>
     </div>
   );

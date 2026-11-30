@@ -103,7 +103,7 @@ function BranchModal({ value, onClose, act }: { value: Partial<Branch>; onClose:
         <Toggle checked={!!f.next_day_booking_enabled} onChange={(v) => set('next_day_booking_enabled', v)} label={t('nextDayBooking')} />
         <Toggle checked={f.is_active !== false} onChange={(v) => set('is_active', v)} label={t('active')} />
       </div>
-      <Button className="mt-4 w-full" onClick={() => act({ type: 'upsert_branch', ...f }).then(onClose).catch(() => {})}>
+      <Button className="mt-4 w-full" onClick={() => act({ type: 'upsert_branch', ...f }).then(onClose).catch(() => null)}>
         {t('save')}
       </Button>
     </Modal>
@@ -167,18 +167,18 @@ export function BarbersPanel({ data, act }: { data: AdminData; act: Act }) {
                 <Button size="sm" variant="soft" onClick={() => setEdit(b)}>
                   <Ico name="edit" />                 </Button>
                 {off && (
-                  <Button size="sm" variant="success" onClick={() => act({ type: 'barber_return_now', id: b.id }).catch(() => {})}>
+                  <Button size="sm" variant="success" onClick={() => act({ type: 'barber_return_now', id: b.id }).catch(() => null)}>
                     <Ico name="back" /> {t('returnNow')}
                   </Button>
                 )}
-                <Button size="sm" variant="ghost" onClick={() => act({ type: 'freeze_barber', id: b.id, frozen: !b.is_frozen }).catch(() => {})}>
+                <Button size="sm" variant="ghost" onClick={() => act({ type: 'freeze_barber', id: b.id, frozen: !b.is_frozen }).catch(() => null)}>
                   {b.is_frozen ? t('unfreeze') : t('freeze')}
                 </Button>
                 <Button
                   size="sm"
                   variant="ghost"
                   className="text-red-600"
-                  onClick={async () => (await ask({ message: `${b.display_name} — ${t('confirmDelete')}`, danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_barber', id: b.id }).catch(() => {})}
+                  onClick={async () => (await ask({ message: `${b.display_name} — ${t('confirmDelete')}`, danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_barber', id: b.id }).catch(() => null)}
                 >
                   <Ico name="trash" />                 </Button>
               </div>
@@ -187,7 +187,7 @@ export function BarbersPanel({ data, act }: { data: AdminData; act: Act }) {
                 .map((x) => (
                   <div key={x.id} className="mt-2 flex items-center gap-2 text-xs text-zinc-500">
                     <Ico name="vacation" /> <span className="num">{x.start_date} → {x.end_date}</span> {x.reason}
-                    <ActionButton iconOnly className="text-red-600" onClick={async () => (await ask({ message: t('confirmDelete'), danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_day_off', id: x.id }).catch(() => {})}>
+                    <ActionButton iconOnly className="text-red-600" onClick={async () => (await ask({ message: t('confirmDelete'), danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_day_off', id: x.id }).catch(() => null)}>
                       <Ico name="x" />
                     </ActionButton>
                   </div>
@@ -229,7 +229,7 @@ function LoginQr({ barber, act, onDone }: { barber: Barber; act: Act; onDone: ()
       <Button
         size="sm"
         variant="danger"
-        onClick={async () => (await ask({ message: t('regenerateLoginQr'), danger: true })) && act({ type: 'regenerate_login_qr', id: barber.id }).then(onDone).catch(() => {})}
+        onClick={async () => (await ask({ message: t('regenerateLoginQr'), danger: true })) && act({ type: 'regenerate_login_qr', id: barber.id }).then(onDone).catch(() => null)}
       >
         <Ico name="regenerate" /> {t('regenerateLoginQr')}
       </Button>

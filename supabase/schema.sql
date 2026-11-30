@@ -2,6 +2,9 @@
 --  Alami (النوبة) – Barbershop queue & shop operations
 --  Supabase / PostgreSQL schema + business functions + seed data
 --
+--  ★ FRESH INSTALL? Use supabase/schema_global.sql instead (everything in one file).
+--  This file is the ORIGINAL base schema, kept for history; on its own it then needs
+--  supabase/migrations/002 … 006 in order.
 --  HOW TO RUN: Supabase Dashboard → SQL Editor → New query →
 --  paste this whole file → Run.  THEN run supabase/migrations/002_lock_bonus_qr.sql.  Safe to re-run: it DROPS and recreates
 --  every Alami table (all data is reset to the seed).

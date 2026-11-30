@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { alamiConfig } from '@/config/alami.config';
 import { apiGet, ApiError } from './api';
 import { flushOutbox, getOutbox, loadSnapshot, saveSnapshot } from './offline';
+import { smoothUpdate } from './smooth';
 
 export function useOnline(): boolean {
   const [online, setOnline] = useState(true);
@@ -139,6 +140,7 @@ export function useLiveData<T>(url: string | null, opts: LiveOpts = {}) {
   urlRef.current = url;
   const fetchedRef = useRef(0);
   const inFlight = useRef(false);
+  const hadData = useRef(false);
   const again = useRef(false);
   const loadRef = useRef<((notify?: boolean) => Promise<void>) | null>(null);
 
@@ -159,13 +161,18 @@ export function useLiveData<T>(url: string | null, opts: LiveOpts = {}) {
           if (snapshotKey) saveSnapshot(snapshotKey, d);
           return;
         }
-        setData(d);
-        setError(null);
-        setFetchFailed(false);
-        setFromCache(null);
+        // Swapping data the user is already looking at (after an action / refresh): settle it in
+        // smoothly (short cross-fade, rows glide) instead of an abrupt jump. First paint stays instant.
+        smoothUpdate(() => {
+          setData(d);
+          setError(null);
+          setFetchFailed(false);
+          setFromCache(null);
+          setFetchedAt(now);
+          if (notify) setFreshAt(now);
+        }, hadData.current);
+        hadData.current = true;
         fetchedRef.current = now;
-        setFetchedAt(now);
-        if (notify) setFreshAt(now);
         if (snapshotKey) {
           saveSnapshot(snapshotKey, d);
           if (persistCooldown) writeFetchedAt(snapshotKey, now);

@@ -74,15 +74,15 @@ export function ExpensesPanel({ data, act }: { data: AdminData; act: Act }) {
                       <Badge tone="green"><Ico name="check" size={12} /> {t('reimbursed')}</Badge>
                     ) : (
                       <span className="inline-flex gap-1">
-                        <Button size="sm" variant="soft" onClick={() => act({ type: 'reimburse_expense', id: e.id, toWallet: true }).then(() => playSound('cash')).catch(() => {})}>
+                        <Button size="sm" variant="soft" onClick={() => act({ type: 'reimburse_expense', id: e.id, toWallet: true }).then(() => playSound('cash')).catch(() => null)}>
                           <Ico name="wallet" /> {t('reimburseToWallet')}
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => act({ type: 'reimburse_expense', id: e.id, toWallet: false }).catch(() => {})}>
+                        <Button size="sm" variant="ghost" onClick={() => act({ type: 'reimburse_expense', id: e.id, toWallet: false }).catch(() => null)}>
                           <Ico name="cash" /> {t('reimburseCash')}
                         </Button>
                       </span>
                     ))}
-                  <ActionButton iconOnly className="ms-2 text-red-600" onClick={async () => (await ask({ message: `${e.description} · ${money(e.amount)} — ${t('confirmDelete')}`, danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_expense', id: e.id }).catch(() => {})}>
+                  <ActionButton iconOnly className="ms-2 text-red-600" onClick={async () => (await ask({ message: `${e.description} · ${money(e.amount)} — ${t('confirmDelete')}`, danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_expense', id: e.id }).catch(() => null)}>
                     <Ico name="x" />
                   </ActionButton>
                 </td>
@@ -155,7 +155,7 @@ function ExpenseModal({ data, onClose, act }: { data: AdminData; onClose: () => 
             </Select>
           </Field>
         )}
-        <Button className="w-full" onClick={() => act({ type: 'add_expense', ...f, amount: Number(f.amount) }).then(onClose).catch(() => {})}>
+        <Button className="w-full" onClick={() => act({ type: 'add_expense', ...f, amount: Number(f.amount) }).then(onClose).catch(() => null)}>
           {t('save')}
         </Button>
       </div>
