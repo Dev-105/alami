@@ -27,12 +27,15 @@ export function ExpensesPanel({ data, act }: { data: AdminData; act: Act }) {
   const { t, ask } = usePrefs();
   const names = nameMaps(data);
   const [open, setOpen] = useState(false);
-  const pendingPocket = data.expenses.filter((e) => e.paid_by === 'barber_pocket' && !e.reimbursed);
+  const pendingPocket = data.expenses.filter((e) => e.paid_by === 'barber_pocket' && !e.reimbursed && !e.deleted_at);
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={() => setOpen(true)}><Ico name="plus" /> {t('addExpense')}</Button>
+        <Badge tone="red">
+          {t('total')}: <span className="num">{money(sum(data.expenses.filter((x) => !x.deleted_at), (x) => x.amount))}</span>
+        </Badge>
         {pendingPocket.length > 0 && (
           <Badge tone="violet">
             {t('paidBarberPocket')} · {t('pending')}: {money(sum(pendingPocket, (x) => x.amount))}
@@ -53,10 +56,13 @@ export function ExpensesPanel({ data, act }: { data: AdminData; act: Act }) {
           </thead>
           <tbody>
             {data.expenses.map((e) => (
-              <tr key={e.id} className="border-t border-zinc-200 dark:border-zinc-800">
+              // Deleted: whole row faded, kept only for inspection – never part of any total
+              <tr key={e.id} className={cx('border-t border-zinc-200 dark:border-zinc-800', e.deleted_at && 'opacity-35')} title={e.deleted_at ? t('deletedNotCounted') : undefined}>
                 <td className="num p-2">{e.expense_date}</td>
                 <td className="p-2">
-                  <div className="font-bold">{e.description}</div>
+                  <div className={cx('font-bold', e.deleted_at && 'line-through')}>
+                    {e.description} {e.deleted_at && <Badge tone="red">{t('deletedTag')}</Badge>}
+                  </div>
                   <div className="text-xs text-zinc-500">
                     {names.branch[e.branch_id]} {e.barber_id && `· ${names.barber[e.barber_id] ?? ''}`}
                   </div>
@@ -69,7 +75,7 @@ export function ExpensesPanel({ data, act }: { data: AdminData; act: Act }) {
                 </td>
                 <td className="num p-2 text-center font-black">{money(e.amount)}</td>
                 <td className="whitespace-nowrap p-2 text-end">
-                  {e.paid_by === 'barber_pocket' &&
+                  {!e.deleted_at && e.paid_by === 'barber_pocket' &&
                     (e.reimbursed ? (
                       <Badge tone="green"><Ico name="check" size={12} /> {t('reimbursed')}</Badge>
                     ) : (
@@ -82,9 +88,9 @@ export function ExpensesPanel({ data, act }: { data: AdminData; act: Act }) {
                         </Button>
                       </span>
                     ))}
-                  <ActionButton iconOnly className="ms-2 text-red-600" onClick={async () => (await ask({ message: `${e.description} · ${money(e.amount)} — ${t('confirmDelete')}`, danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_expense', id: e.id }).catch(() => null)}>
+                  {!e.deleted_at && <ActionButton iconOnly className="ms-2 text-red-600" onClick={async () => (await ask({ message: `${e.description} · ${money(e.amount)} — ${t('confirmDelete')}`, danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_expense', id: e.id }).catch(() => null)}>
                     <Ico name="x" />
-                  </ActionButton>
+                  </ActionButton>}
                 </td>
               </tr>
             ))}
@@ -163,49 +169,4 @@ function ExpenseModal({ data, onClose, act }: { data: AdminData; onClose: () => 
   );
 }
 
-export function LogsPanel({ data }: { data: AdminData }) {
-  const { t } = usePrefs();
-  const names = nameMaps(data);
-  return (
-    <Card className="overflow-x-auto p-0">
-      <table className="w-full text-sm">
-        <thead className="text-zinc-500">
-          <tr>
-            <th className="p-2 text-start">{t('time')}</th>
-            <th className="p-2 text-start">{t('barber')}</th>
-            <th className="p-2">{t('oldNew')}</th>
-            <th className="p-2">{t('baksheesh')}</th>
-            <th className="p-2 text-start">{t('reason')}</th>
-            <th className="p-2">{t('editedBy')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.priceLogs.length === 0 && (
-            <tr>
-              <td colSpan={6} className="p-4 text-center text-zinc-500">
-                —
-              </td>
-            </tr>
-          )}
-          {data.priceLogs.map((l) => {
-            const down = l.new_price < l.old_price;
-            return (
-              <tr key={l.id} className="border-t border-zinc-200 dark:border-zinc-800">
-                <td className="num p-2 text-xs">{fmtDateTime(l.created_at)}</td>
-                <td className="p-2 font-bold">{names.barber[l.barber_id] ?? '—'}</td>
-                <td className={cx('num p-2 text-center font-black', down ? 'text-red-600' : 'text-emerald-600')}>
-                  {money(l.old_price)} → {money(l.new_price)}
-                </td>
-                <td className="num p-2 text-center">
-                  {money(l.old_baksheesh)} → {money(l.new_baksheesh)}
-                </td>
-                <td className="p-2">{l.reason || '—'}</td>
-                <td className="p-2 text-center text-xs">{l.edited_by}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </Card>
-  );
-}
+export { LogsPanel } from './Operations';

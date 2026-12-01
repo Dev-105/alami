@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { cx } from '@/lib/format';
 import { Ico } from './Icon';
 
@@ -219,6 +220,7 @@ export function Modal({
   children,
   wide,
   locked,
+  centered,
 }: {
   open: boolean;
   onClose: () => void;
@@ -226,6 +228,8 @@ export function Modal({
   children: React.ReactNode;
   wide?: boolean;
   locked?: boolean;
+  /** Always centred (phones too) instead of a bottom sheet. */
+  centered?: boolean;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -256,14 +260,22 @@ export function Modal({
   if (!open && !shown) return null;
   const view = open ? { title, children } : last.current;
 
-  return (
+  // Rendered at <body> level: a modal opened from the sticky (backdrop-blur) header would
+  // otherwise be trapped inside it (backdrop-filter makes the header the box for fixed children).
+  if (typeof document === 'undefined') return null;
+  return createPortal(
     <div
-      className={cx('fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4', leaving ? 'modal-out pointer-events-none' : 'modal-in')}
+      className={cx(
+        'fixed inset-0 z-50 flex justify-center bg-black/60',
+        centered ? 'modal-safe items-center p-4' : 'items-end p-0 sm:items-center sm:p-4',
+        leaving ? 'modal-out pointer-events-none' : 'modal-in',
+      )}
       onClick={() => !locked && onClose()}
     >
       <div
         className={cx(
-          'max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 shadow-xl dark:bg-zinc-900 sm:rounded-3xl',
+          'w-full overflow-y-auto overscroll-contain bg-white p-5 shadow-xl dark:bg-zinc-900',
+          centered ? 'modal-safe-panel rounded-3xl' : 'max-h-[92dvh] rounded-t-3xl sm:rounded-3xl',
           wide ? 'sm:max-w-2xl' : 'sm:max-w-md',
           leaving ? 'panel-out' : 'panel-in',
         )}
@@ -277,7 +289,8 @@ export function Modal({
         </div>
         {view.children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

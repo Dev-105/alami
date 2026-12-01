@@ -5,7 +5,8 @@ const COOKIE = 'alami_session';
 const MAX_AGE = 60 * 60 * 24 * 14; // 14 days
 const BARBER_MAX_AGE = 60 * 60 * 24 * 180; // barbers stay logged in (QR login, installed PWA)
 
-export type Session = { role: 'admin'; exp: number } | { role: 'barber'; id: string; v?: number; exp: number };
+/** admin.actAs = barber id the owner is working as (owner work mode). */
+export type Session = { role: 'admin'; actAs?: string; exp: number } | { role: 'barber'; id: string; v?: number; exp: number };
 
 function secret(): string {
   const s = process.env.SESSION_SECRET;
@@ -44,7 +45,7 @@ export async function getSession(): Promise<Session | null> {
   return decodeSession(jar.get(COOKIE)?.value);
 }
 
-export async function setSession(s: { role: 'admin' } | { role: 'barber'; id: string; v: number }) {
+export async function setSession(s: { role: 'admin'; actAs?: string } | { role: 'barber'; id: string; v: number }) {
   const jar = await cookies();
   const age = s.role === 'barber' ? BARBER_MAX_AGE : MAX_AGE;
   const full = { ...s, exp: Date.now() + age * 1000 } as Session;

@@ -150,6 +150,7 @@ export interface PriceLog {
   new_baksheesh: number;
   reason: string | null;
   edited_by: string;
+  business_date?: string;
   created_at: string;
 }
 
@@ -162,6 +163,10 @@ export interface ShopExpense {
   amount: number;
   paid_by: 'shop_cash' | 'barber_pocket' | 'owner';
   reimbursed: boolean;
+  /** 'owner' | 'barber' – who entered it (migration 007). */
+  created_by?: string;
+  /** Soft delete (migration 007): shown faded in logs, never counted. */
+  deleted_at?: string | null;
   expense_date: string;
   created_at: string;
 }

@@ -5,6 +5,8 @@ import { today } from '@/lib/server/data';
 import { addDays } from '@/lib/time';
 import { alamiConfig } from '@/config/alami.config';
 import { messages, notify } from '@/lib/server/push';
+import { addCatalog } from '@/lib/server/catalog';
+import { DEFAULT_OFFER_KEYS, DEFAULT_SERVICE_KEYS, presetPayload } from '@/config/presets';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,7 +60,12 @@ export const POST = handler(async (req: Request) => {
       };
       if (!row.name || !/^[a-z0-9-]+$/.test(row.slug)) throw new HttpError(400, 'BAD_REQUEST');
       if (id) must(await db().from('branches').update(row).eq('id', id).select('id'));
-      else must(await db().from('branches').insert(row).select('id'));
+      else {
+        const created = must(await db().from('branches').insert(row).select('id').single()) as { id: string };
+        // New salon starts with the standard services & offers → the owner only adjusts prices
+        const p = presetPayload(DEFAULT_SERVICE_KEYS, DEFAULT_OFFER_KEYS);
+        await addCatalog(created.id, p.services, p.offers).catch((e) => console.error('[alami] default catalog', e));
+      }
       return ok({ ok: true });
     }
     case 'delete_branch': {
@@ -216,6 +223,15 @@ export const POST = handler(async (req: Request) => {
       else must(await db().from('special_offers').insert(row).select('id'));
       return ok({ ok: true });
     }
+    case 'bulk_catalog': {
+      // presets ("الجاهز") or a copy from another salon; existing names are skipped
+      const branchId = str(body.branch_id, 64);
+      if (!branchId) throw new HttpError(400, 'BAD_REQUEST');
+      const services = Array.isArray(body.services) ? body.services : [];
+      const offers = Array.isArray(body.offers) ? body.offers : [];
+      const added = await addCatalog(branchId, services, offers);
+      return ok({ ok: true, ...added });
+    }
     case 'delete_offer': {
       must(await db().from('special_offers').delete().eq('id', id!).select('id'));
       return ok({ ok: true });
@@ -268,7 +284,9 @@ export const POST = handler(async (req: Request) => {
         expense_date: nullableDate(body.expense_date) ?? today(),
       };
       if (!row.branch_id || !row.description || !(amount > 0)) throw new HttpError(400, 'BAD_REQUEST');
-      must(await db().from('shop_expenses').insert(row).select('id'));
+      const ins = await db().from('shop_expenses').insert({ ...row, created_by: 'owner' }).select('id');
+      if (ins.error && /created_by/.test(ins.error.message)) must(await db().from('shop_expenses').insert(row).select('id')); // migration 007 not run yet
+      else must(ins);
       return ok({ ok: true });
     }
     case 'reimburse_expense': {
@@ -279,8 +297,9 @@ export const POST = handler(async (req: Request) => {
         paid_by: string;
         reimbursed: boolean;
         description: string;
+        deleted_at?: string | null;
       } | null;
-      if (!e) throw new HttpError(404, 'NOT_FOUND');
+      if (!e || e.deleted_at) throw new HttpError(404, 'NOT_FOUND');
       if (e.reimbursed) return ok({ ok: true });
       // Barber paid from pocket → optionally credit wallet instead of cash.
       if (body.toWallet && e.barber_id) {
@@ -300,7 +319,10 @@ export const POST = handler(async (req: Request) => {
       return ok({ ok: true });
     }
     case 'delete_expense': {
-      must(await db().from('shop_expenses').delete().eq('id', id!).select('id'));
+      // Soft delete: the row stays in the logs (faded) but never counts in any total.
+      const r = await db().from('shop_expenses').update({ deleted_at: new Date().toISOString() }).eq('id', id!).select('id');
+      if (r.error && /deleted_at/.test(r.error.message)) throw new HttpError(503, 'MIGRATION_007_REQUIRED');
+      must(r);
       return ok({ ok: true });
     }
 

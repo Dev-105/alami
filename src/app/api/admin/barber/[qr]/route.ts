@@ -36,7 +36,7 @@ export const GET = handler(async (req: Request, ctx: { params: Promise<{ qr: str
     barber,
     transactions: must(tx),
     ledger: must(adj),
-    expenses: must(exp),
+    expenses: (must(exp) as { deleted_at?: string | null }[]).filter((x) => !x.deleted_at),
     bonusRule: rule.error ? null : rule.data,
     bonusPool: pool.error ? null : pool.data,
     siblings: sib.error ? [] : sib.data,

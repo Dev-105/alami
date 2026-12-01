@@ -24,8 +24,19 @@ export const GET = handler(async (req: Request) => {
     wa = wa.eq('branch_id', branchId);
     ar = ar.eq('branch_id', branchId);
   }
-  const [a, b, c, d] = await Promise.all([tx.limit(10000), ex.limit(5000), wa.limit(10000), ar]);
-  const base = { transactions: must(a), expenses: must(b), walletAdjustments: must(c), archives: must(d) };
+  let pl = db().from('transaction_price_logs').select('*').gte('business_date', from).lte('business_date', to).order('created_at');
+  if (branchId) pl = pl.eq('branch_id', branchId);
+  const [a, b, c, d, e] = await Promise.all([tx.limit(10000), ex.limit(5000), wa.limit(10000), ar, pl.limit(10000)]);
+  // Deleted expenses are returned apart: shown faded in the log, never part of any total.
+  const allExp = must(b) as { deleted_at?: string | null }[];
+  const base = {
+    transactions: must(a),
+    expenses: allExp.filter((x) => !x.deleted_at),
+    deletedExpenses: allExp.filter((x) => !!x.deleted_at),
+    walletAdjustments: must(c),
+    archives: must(d),
+    priceLogs: e.error ? [] : e.data,
+  };
   if (sp.get('detail') !== '1') return ok(base);
 
   // Excel export: also the full queue log (completed / cancelled / expired grace…) and bonus pools

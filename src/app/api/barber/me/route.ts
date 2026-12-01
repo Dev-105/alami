@@ -1,4 +1,4 @@
-import { handler, ok, requireBarber } from '@/lib/server/http';
+import { handler, ok, requireBarberCtx } from '@/lib/server/http';
 import { db, must } from '@/lib/server/supabase';
 import { getBarber, getBranch, getBranchCatalog, intakeCutoff, loadBarberDay, queueHead, serveBlock, today, toPublicDay } from '@/lib/server/data';
 import { offerActiveAt, offerValidOn } from '@/lib/schedule';
@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
  * and tips are never sent to the barber.
  */
 export const GET = handler(async () => {
-  const id = await requireBarber();
+  const { id, byOwner } = await requireBarberCtx();
   const barber = await getBarber(id);
   const branch = await getBranch(barber.branch_id);
   const date = today();
@@ -65,6 +65,8 @@ export const GET = handler(async () => {
 
   return ok({
     serverNow: Date.now(),
+    /** true = the owner is working as this barber (owner work mode). */
+    ownerMode: byOwner,
     graceMinutes: barber.grace_minutes ?? alamiConfig.timing.graceMinutes,
     graceOptions: alamiConfig.timing.graceOptions,
     barber: publicBarber,

@@ -561,6 +561,51 @@ const errorDict = {
     ar: 'هذا الرابط محلي ولن يعمل على هواتف الزبائن. عيّن NEXT_PUBLIC_SITE_URL أو أنشئ الملصق من الموقع المنشور.',
   },
   posterPrintHint: { darja: 'A4 · 210×297 مم · 300 DPI – طبع ب "الحجم الحقيقي / 100%".', ar: 'A4 · 210×297 مم · 300 DPI – اطبع بالحجم الفعلي (100%).' },
+  // owner work mode
+  workMode: { darja: 'وضع الخدمة', ar: 'وضع العمل' },
+  workModeAs: { darja: 'كتخدم بحساب {n}', ar: 'تعمل بحساب {n}' },
+  workModeHint: { darja: 'المصروف مشترك مع لوحة المسؤول – ما كيتعاودش', ar: 'المصاريف مشتركة مع لوحة المسؤول دون تكرار' },
+  backToOwner: { darja: 'رجوع للمسؤول', ar: 'العودة إلى المسؤول' },
+  changeBarber: { darja: 'بدّل الحلاق', ar: 'تغيير الحلاق' },
+  pickBarberTitle: { darja: 'شكون نتا من الحلاقة؟', ar: 'اختر حسابك كحلاق' },
+  pickBarberHint: { darja: 'غادي نتفكرو الاختيار ديالك: المرة الجاية كيتحل نيشان', ar: 'سيتم تذكر اختيارك ليفتح مباشرة في المرة القادمة' },
+  forgetBarber: { darja: 'نسى الاختيار', ar: 'إلغاء الاختيار المحفوظ' },
+  // floating salon QR + client services
+  salonQr: { darja: 'QR ديال الصالون', ar: 'رمز QR للصالون' },
+  salonQrHint: { darja: 'خلّي الكليان يسكانيو باش ياخدو النوبة', ar: 'دع الزبون يمسح الرمز لأخذ دوره' },
+  noServicesChosen: { darja: 'ما ختار حتى خدمة', ar: 'لم يختر أي خدمة' },
+  // expenses
+  sharedExpensesHint: { darja: 'المصروف مشترك بين المسؤول و الحلاقة', ar: 'المصاريف مشتركة بين المسؤول والحلاقين' },
+  deletedTag: { darja: 'تمسح', ar: 'محذوف' },
+  deletedNotCounted: { darja: 'تمسح – ما كيتحسب فحتى مجموع', ar: 'محذوف – لا يدخل في أي مجموع' },
+  // owner operations report
+  opsSalonLevel: { darja: 'الصالون (عام)', ar: 'الصالون (عام)' },
+  opBySystem: { darja: 'أوتوماتيك', ar: 'تلقائي' },
+  opByOwner: { darja: 'المسؤول', ar: 'المسؤول' },
+  opBy: { darja: 'شكون دارها', ar: 'المنفّذ' },
+  opsOperation: { darja: 'العملية', ar: 'العملية' },
+  opsAllByTime: { darja: 'كاع الحلاقة (بالوقت)', ar: 'كل الحلاقين (حسب الوقت)' },
+  opsGrouped: { darja: 'مجموعين حلاق بحلاق', ar: 'مجمّعة حسب الحلاق' },
+  opsCredits: { darja: 'زيادات فالصولد', ar: 'إضافات للرصيد' },
+  opsDebits: { darja: 'نقص و خلاص', ar: 'خصومات ودفعات' },
+  opsEmpty: { darja: 'ما كاينة حتى عملية فهاد النهار', ar: 'لا توجد عمليات في هذا اليوم' },
+  prevValues: { darja: 'القيم القديمة', ar: 'القيم السابقة' },
+  noPrevValues: { darja: 'ما تبدل والو', ar: 'لا توجد تعديلات' },
+  balanceBefore: { darja: 'الصولد قبل', ar: 'الرصيد قبل' },
+  balanceAfter: { darja: 'الصولد من بعد', ar: 'الرصيد بعد' },
+  // ready-made services & offers
+  presetsButton: { darja: 'الخدمات الجاهزين', ar: 'خدمات جاهزة' },
+  presetsTitle: { darja: 'العروض و الخدمات الجاهزين', ar: 'العروض والخدمات الجاهزة' },
+  presetsReady: { darja: 'الجاهز', ar: 'الجاهز' },
+  presetsCopy: { darja: 'نقل من صالون آخر', ar: 'نسخ من فرع آخر' },
+  presetsHint: { darja: 'علّم اللي كتديرو، بدّل غير الثمن إلا بغيتي', ar: 'حدّد ما يقدمه الصالون وعدّل الأسعار فقط عند الحاجة' },
+  presetsCopyHint: { darja: 'نقل الخدمات و العروض ديال صالون آخر بنفس الثمن', ar: 'انسخ خدمات وعروض فرع آخر بنفس الأسعار' },
+  presetsOfferNote: { darja: 'العرض كيتربط أوتوماتيك بالخدمات اللي فيه', ar: 'يُربط العرض تلقائيًا بالخدمات التي يشملها' },
+  presetsAdd: { darja: 'زيد المختارين ({n})', ar: 'إضافة المحدد ({n})' },
+  presetsEmpty: { darja: 'هاد الصالون ما فيه حتى خدمة – زيد الجاهزين و بدّل غير الثمن', ar: 'لا توجد خدمات في هذا الفرع – أضف الخدمات الجاهزة وعدّل الأسعار' },
+  presetExists: { darja: 'كاينة', ar: 'موجودة' },
+  selectAll: { darja: 'علّم كلشي', ar: 'تحديد الكل' },
+  errMigration007: { darja: 'خاص تدوز migration 007 ف Supabase', ar: 'يجب تشغيل migration 007 في Supabase' },
   errUnauthorized: { darja: 'خاصك تدخل من جديد', ar: 'يجب تسجيل الدخول مجددًا' },
 } as const;
 const dict = { ...baseDict, ...errorDict };
@@ -580,6 +625,7 @@ export function dayNames(lang: Lang): string[] {
 
 /** Server error codes → message keys (fallback: generic error). */
 export const errorKeys: Record<string, I18nKey> = {
+  MIGRATION_007_REQUIRED: 'errMigration007',
   REASON_REQUIRED: 'reasonRequiredDecrease',
   BREAK_CONFLICT: 'breakConflict',
   QUEUE_FULL: 'fullToday',

@@ -50,9 +50,25 @@ export async function requireAdmin() {
   return s;
 }
 
+/**
+ * Barber screen access. A barber session must match the barber's current session_version
+ * (revoked by PIN / QR change). The owner in work mode (admin session with `actAs`) works
+ * as the chosen barber without a PIN – `byOwner` tells the routes who is really acting.
+ */
+export async function requireBarberCtx(): Promise<{ id: string; byOwner: boolean }> {
+  const s = await getSession();
+  if (s?.role === 'admin' && s.actAs) {
+    const { data } = await db().from('barbers').select('id,is_active').eq('id', s.actAs).maybeSingle();
+    if (!data || !(data as { is_active: boolean }).is_active) throw new HttpError(401, 'UNAUTHORIZED');
+    return { id: s.actAs, byOwner: true };
+  }
+  return { id: await requireBarber(), byOwner: false };
+}
+
 /** Barber session must match the barber's current session_version (revoked by PIN / QR change). */
 export async function requireBarber() {
   const s = await getSession();
+  if (s?.role === 'admin' && s.actAs) return (await requireBarberCtx()).id;
   if (!s || s.role !== 'barber') throw new HttpError(401, 'UNAUTHORIZED');
   const { data } = await db().from('barbers').select('session_version,is_active,is_frozen').eq('id', s.id).maybeSingle();
   const b = data as { session_version: number; is_active: boolean; is_frozen: boolean } | null;

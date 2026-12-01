@@ -21,6 +21,7 @@ import { ReportsPanel } from '@/components/admin/Reports';
 import { Icon3D } from '@/components/Icon';
 import { NotifyPrompt } from '@/components/Notifications';
 import { PendingExports } from '@/components/admin/PendingExports';
+import { WorkModeButton } from '@/components/admin/WorkMode';
 import { DeviceLockGate } from '@/components/DeviceLock';
 import { useStaffSounds } from '@/lib/sounds';
 import type { PushRole } from '@/lib/push';
@@ -90,7 +91,10 @@ export default function AdminDashboard() {
   return (
     <>
       <DeviceLockGate scope="owner" onFallback={logout} />
-      <TopBar title={t('dashboard')} onLogout={logout} push={OWNER_PUSH} lockScope="owner" />
+      <TopBar title={t('dashboard')} onLogout={logout} push={OWNER_PUSH} lockScope="owner">
+        {/* Owner ↔ barber work view (remembers which barber the owner is) */}
+        <WorkModeButton data={live.data ?? null} />
+      </TopBar>
       <main className="mx-auto max-w-5xl space-y-4 px-4 pb-28 pt-4">
         <NetworkBanner variant="staff" offline={live.offline} fromCache={live.fromCache} onRetry={live.refresh} cooldownLeft={live.cooldownLeft} />
         {/* Reminder at the very top: past days whose Excel report was never downloaded */}

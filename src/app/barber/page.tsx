@@ -17,13 +17,14 @@ import { cx, money, sum } from '@/lib/format';
 import { dayNames, errorKeys, type I18nKey } from '@/config/i18n';
 import { alamiConfig } from '@/config/alami.config';
 import type { Barber, ChairStatus, DayOff, PublicBarberDay, QueueTicket, ScheduleRule, ServiceBubble, ShopExpense } from '@/lib/types';
-import { Ico, Icon3D, type IconName, type Tone } from '@/components/Icon';
+import { Ico, Icon3D, serviceIcon, type IconName, type Tone } from '@/components/Icon';
 import { BARBER_TOKEN_KEY } from '@/components/ClientLock';
 import { BottomNav, useHashTab } from '@/components/BottomNav';
 import { NotifyPrompt } from '@/components/Notifications';
 import { DeviceLockGate } from '@/components/DeviceLock';
 import { playSound, soundForMovement, useStaffSounds } from '@/lib/sounds';
 import type { PushRole } from '@/lib/push';
+import { exitWorkMode, forgetBarber } from '@/lib/workMode';
 
 const BARBER_PUSH: PushRole = { role: 'barber' };
 const HIDE_BALANCE_KEY = 'alami-hide-balance';
@@ -51,6 +52,8 @@ interface LedgerRow {
 
 interface MeData {
   serverNow: number;
+  /** The owner working as this barber (owner work mode). */
+  ownerMode?: boolean;
   graceMinutes: number;
   barber: Omit<Barber, 'commission_rate'>;
   branch: { id: string; name: string; slug: string; open_time: string; close_time: string };
@@ -141,6 +144,7 @@ export default function BarberDashboard() {
   const [breakOpen, setBreakOpen] = useState<null | 'break' | 'away'>(null);
   const [dayOffOpen, setDayOffOpen] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
+  const [salonQrOpen, setSalonQrOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // Session expired / installed app without cookie → silent re-login with the QR token.
@@ -184,7 +188,21 @@ export default function BarberDashboard() {
   }
   const tryAct = (body: Record<string, unknown>, opts?: { queueable?: boolean; okMsg?: string }) => act(body, opts).catch(() => null);
 
+  /** Owner work mode → back to the owner dashboard (optionally to pick another barber). */
+  async function backToOwner(pick = false) {
+    await exitWorkMode().catch(() => {});
+    if (pick) forgetBarber();
+    router.replace(pick ? '/admin?pickBarber=1' : '/admin');
+  }
+
   async function logout() {
+    if (d?.ownerMode) {
+      // the owner's settings menu: log the owner out completely
+      await apiPost('/api/admin/login', { logout: true }).catch(() => {});
+      clearSnapshots();
+      router.replace('/admin/login');
+      return;
+    }
     await apiPost('/api/barber/login', { logout: true }).catch(() => {});
     localStorage.removeItem(BARBER_TOKEN_KEY);
     clearSnapshots();
@@ -251,12 +269,26 @@ export default function BarberDashboard() {
   const inService = d.tickets.some((x) => x.status === 'in_service');
   const earnedToday = sum(d.transactions, (x) => x.payout);
   const negative = b.wallet_balance < 0;
+  const owner = !!d.ownerMode;
+  const svcById = new Map(d.services.map((s) => [s.id, s]));
+  const offerById = new Map(d.offers.map((o) => [o.id, o]));
 
   return (
     <>
       {/* optional fingerprint / face lock (OFF unless the barber enabled it in Settings) */}
-      <DeviceLockGate scope="barber" onFallback={logout} />
-      <TopBar title={t('barberSpace')} onLogout={logout} push={BARBER_PUSH} lockScope="barber">
+      <DeviceLockGate scope={owner ? 'owner' : 'barber'} onFallback={logout} />
+      <TopBar title={owner ? t('workMode') : t('barberSpace')} onLogout={logout} push={owner ? undefined : BARBER_PUSH} lockScope={owner ? 'owner' : 'barber'}>
+        {/* Owner work mode: one tap back to the owner dashboard */}
+        {owner && (
+          <ActionButton
+            onClick={() => backToOwner()}
+            title={t('backToOwner')}
+            aria-label={t('backToOwner')}
+            className="btn3d btn3d-primary inline-flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-black"
+          >
+            <Ico name="owner" size={15} /> <span className="hidden sm:inline">{t('backToOwner')}</span>
+          </ActionButton>
+        )}
         {/* Privacy eye: hide/show the balance (remembered on this device) */}
         <button
           onClick={toggleHidden}
@@ -279,7 +311,23 @@ export default function BarberDashboard() {
       </TopBar>
       <main className="mx-auto max-w-3xl space-y-4 px-4 pb-28 pt-4">
         <NetworkBanner variant="staff" offline={live.offline} fromCache={live.fromCache} onRetry={live.refresh} cooldownLeft={live.cooldownLeft} />
-        <NotifyPrompt target={BARBER_PUSH} />
+        {!owner && <NotifyPrompt target={BARBER_PUSH} />}
+
+        {owner && (
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-brand-500/60 bg-brand-50 p-3 text-sm dark:bg-brand-500/10">
+            <Icon3D name="work" size="sm" tone="amber" />
+            <div className="min-w-0 flex-1">
+              <div className="font-black">{t('workModeAs', { n: b.display_name })}</div>
+              <div className="text-xs text-zinc-500">{t('workModeHint')}</div>
+            </div>
+            <ActionButton onClick={() => backToOwner(true)} className="btn3d btn3d-soft inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold">
+              <Ico name="switch" size={14} /> {t('changeBarber')}
+            </ActionButton>
+            <ActionButton onClick={() => backToOwner()} className="btn3d btn3d-primary inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-black">
+              <Ico name="owner" size={14} /> {t('backToOwner')}
+            </ActionButton>
+          </div>
+        )}
 
         {/* Compact header: who + chair status (always visible) */}
         <Card className="space-y-3">
@@ -408,6 +456,23 @@ export default function BarberDashboard() {
                                 <Ico name="warning" size={11} /> {t('closeTime')}
                               </Badge>
                             )}
+                          </div>
+                          {/* What the client chose when taking the turn → agreed before starting */}
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {tk.offer_id && offerById.get(tk.offer_id) && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2 py-0.5 text-[11px] font-black text-violet-700 dark:text-violet-300">
+                                <Ico name="gift" size={11} /> {lang === 'ar' ? offerById.get(tk.offer_id)!.title_ar : offerById.get(tk.offer_id)!.title_darja}
+                              </span>
+                            )}
+                            {tk.service_ids.map((sid) => {
+                              const s = svcById.get(sid);
+                              return s ? (
+                                <span key={sid} className="inline-flex items-center gap-1 rounded-full bg-brand-500/15 px-2 py-0.5 text-[11px] font-black text-brand-800 dark:text-brand-200">
+                                  <Ico name={serviceIcon(s.emoji)} size={11} /> {lang === 'ar' ? s.name_ar : s.name_darja}
+                                </span>
+                              ) : null;
+                            })}
+                            {!tk.offer_id && tk.service_ids.length === 0 && <span className="text-[11px] text-zinc-400">{t('noServicesChosen')}</span>}
                           </div>
                           <div className="text-xs text-zinc-500">
                             ~{tk.duration_minutes} {t('minShort')} · {money(tk.expected_price)}
@@ -617,14 +682,16 @@ export default function BarberDashboard() {
                 <Ico name="plus" /> {t('addExpense')}
               </Button>
             </div>
+            <p className="text-xs text-zinc-500">{t('sharedExpensesHint')}</p>
             {d.expenses.length === 0 && <p className="text-sm text-zinc-500">—</p>}
             <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
               {d.expenses.map((x) => (
-                <li key={x.id} className="flex items-center gap-2 py-2">
-                  <span className="flex-1 font-bold">{x.description}</span>
+                <li key={x.id} className={cx('flex items-center gap-2 py-2', x.deleted_at && 'opacity-40')} title={x.deleted_at ? t('deletedNotCounted') : undefined}>
+                  <span className={cx('flex-1 font-bold', x.deleted_at && 'line-through')}>{x.description}</span>
+                  {x.deleted_at && <Badge tone="red">{t('deletedTag')}</Badge>}
                   <Badge>{t(catKey[x.category] ?? 'catOther')}</Badge>
                   <Badge tone={x.paid_by === 'barber_pocket' ? 'violet' : 'zinc'}>
-                    {x.paid_by === 'barber_pocket' ? t('paidBarberPocket') : t('paidShopCash')}
+                    {x.paid_by === 'barber_pocket' ? t('paidBarberPocket') : x.paid_by === 'owner' ? t('paidOwner') : t('paidShopCash')}
                   </Badge>
                   <span className="num font-black">{money(x.amount)}</span>
                 </li>
@@ -636,6 +703,20 @@ export default function BarberDashboard() {
         {/* ------------------------------------------------------------ MY QR (owner scans it) */}
         {tab === 'qr' && <LedgerQr code={b.barber_qr_code} name={b.display_name} />}
       </main>
+
+      {/* Floating salon QR (bottom-right, one-handed): clients scan it to take a turn */}
+      <button
+        onClick={() => setSalonQrOpen(true)}
+        aria-label={t('salonQr')}
+        title={t('salonQr')}
+        className="btn3d btn3d-primary fixed bottom-24 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-2xl shadow-2xl"
+        style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        <Ico name="qr" size={26} />
+      </button>
+      <Modal open={salonQrOpen} onClose={() => setSalonQrOpen(false)} title={t('salonQr')}>
+        <SalonQrSheet slug={d.branch.slug} name={d.branch.name} />
+      </Modal>
 
       {/* Bottom navigation – separate views (shared with the owner dashboard) */}
       <BottomNav
@@ -707,6 +788,25 @@ export default function BarberDashboard() {
         {qrT && <TicketQr {...qrT} />}
       </Modal>
     </>
+  );
+}
+
+/** The salon's public QR (opens /salon/<slug>): shown from the floating button. */
+function SalonQrSheet({ slug, name }: { slug: string; name: string }) {
+  const { t } = usePrefs();
+  const base = (process.env.NEXT_PUBLIC_SITE_URL || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
+  const url = `${base}/salon/${slug}`;
+  return (
+    <div className="flex flex-col items-center gap-3 text-center">
+      <div className="font-black">{name}</div>
+      <div className="rounded-2xl bg-white p-4 shadow-inner">
+        <QRCodeSVG value={url} size={260} level="M" />
+      </div>
+      <p className="text-sm text-zinc-500">{t('salonQrHint')}</p>
+      <div className="num max-w-full truncate rounded-xl bg-zinc-100 px-3 py-1.5 font-mono text-xs dark:bg-zinc-800" dir="ltr">
+        {url}
+      </div>
+    </div>
   );
 }
 

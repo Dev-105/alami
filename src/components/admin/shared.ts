@@ -31,6 +31,10 @@ export interface ReportData {
   expenses: ShopExpense[];
   walletAdjustments: WalletAdjustment[];
   archives: MonthlyArchive[];
+  /** Soft-deleted expenses of the period: display only, never in totals. */
+  deletedExpenses?: ShopExpense[];
+  /** Price edits of the period (expandable "previous values"). */
+  priceLogs?: PriceLog[];
 }
 
 export type Act = (body: Record<string, unknown>, okMsg?: string) => Promise<unknown>;

@@ -50,7 +50,7 @@ export function TopBar({ title, children, onLogout, push, lockScope }: { title?:
     cx('flex-1 rounded-lg px-2 py-1.5 text-xs font-bold transition', active ? 'btn3d-soft-active' : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100');
 
   return (
-    <header className="sticky top-0 z-30 border-b border-zinc-200 bg-zinc-50/85 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/85">
+    <header className="app-header sticky top-0 z-30 border-b border-zinc-200 bg-zinc-50/85 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/85">
       <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-3">
         <Link href="/" className="flex items-center gap-2">
           <img src="/icons/icon-192.png" alt="" className="h-8 w-8 rounded-lg shadow-md" />

@@ -74,6 +74,10 @@ import {
   Wind,
   XLg,
   type IconProps,
+  ChevronDown,
+  Funnel,
+  Tags,
+  Briefcase,
 } from 'react-bootstrap-icons';
 import { cx } from '@/lib/format';
 
@@ -153,6 +157,10 @@ export const ICONS = {
   kid: EmojiSmileFill,
   droplet: Droplet,
   stars: Stars,
+  chevron: ChevronDown,
+  filter: Funnel,
+  tags: Tags,
+  work: Briefcase,
 } satisfies Record<string, React.ComponentType<IconProps>>;
 
 export type IconName = keyof typeof ICONS;

@@ -20,7 +20,7 @@ export const GET = handler(async () => {
 
   const [tx, ex, tk, done] = await Promise.all([
     db().from('transactions').select('business_date,branch_id,final_price').gte('business_date', from).lte('business_date', to).limit(20000),
-    db().from('shop_expenses').select('expense_date,branch_id').gte('expense_date', from).lte('expense_date', to).limit(5000),
+    db().from('shop_expenses').select('*').gte('expense_date', from).lte('expense_date', to).limit(5000),
     db().from('queue_tickets').select('service_date,branch_id').gte('service_date', from).lte('service_date', to).limit(20000),
     db().from('daily_exports').select('day,branch_key').gte('day', from).lte('day', to),
   ]);
@@ -38,7 +38,7 @@ export const GET = handler(async () => {
     d.services++;
     d.revenue += Number(r.final_price);
   }
-  for (const r of (ex.data ?? []) as { expense_date: string; branch_id: string }[]) touch(r.expense_date, r.branch_id);
+  for (const r of (ex.data ?? []) as { expense_date: string; branch_id: string; deleted_at?: string | null }[]) if (!r.deleted_at) touch(r.expense_date, r.branch_id);
   for (const r of (tk.data ?? []) as { service_date: string; branch_id: string }[]) touch(r.service_date, r.branch_id);
 
   const exported = new Map<string, Set<string>>();

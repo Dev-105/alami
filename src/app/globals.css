@@ -20,6 +20,29 @@ body {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
+/*
+ * iPhone / iOS only (html.ios is set before first paint; Android never gets it).
+ * The installed app draws under the status bar (black-translucent), so the header
+ * reserves the status-bar / notch / Dynamic Island height + a small controllable gap.
+ * Tune the gap with --ios-top-gap.
+ */
+html.ios {
+  --ios-top-gap: 6px;
+  --ios-top: calc(env(safe-area-inset-top, 0px) + var(--ios-top-gap));
+}
+html.ios .app-header {
+  padding-top: var(--ios-top);
+}
+
+/* Centred modal kept inside the visible, safe viewport (notch, home bar) – scrolls if taller */
+.modal-safe {
+  padding-top: max(1rem, env(safe-area-inset-top, 0px));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+}
+.modal-safe-panel {
+  max-height: calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}
+
 @layer components {
   .card {
     @apply rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900;

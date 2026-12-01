@@ -7,25 +7,42 @@ import { dayNames } from '@/config/i18n';
 import type { ServiceBubble, SpecialOffer } from '@/lib/types';
 import type { Act, AdminData } from './shared';
 import { Ico, Icon3D, SERVICE_ICONS, serviceIcon } from '../Icon';
+import { CatalogPresets } from './CatalogPresets';
 
 export function CatalogPanel({ data, act }: { data: AdminData; act: Act }) {
   const { t, lang } = usePrefs();
   const [branchId, setBranchId] = useState(data.branches[0]?.id ?? '');
   const [svc, setSvc] = useState<Partial<ServiceBubble> | null>(null);
   const [offer, setOffer] = useState<Partial<SpecialOffer> | null>(null);
+  const [presets, setPresets] = useState(false);
   const services = data.services.filter((s) => s.branch_id === branchId);
   const offers = data.offers.filter((o) => o.branch_id === branchId);
   const names = dayNames(lang);
 
   return (
     <div className="space-y-4">
-      <Select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="max-w-xs">
-        {data.branches.map((b) => (
-          <option key={b.id} value={b.id}>
-            {b.name}
-          </option>
-        ))}
-      </Select>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="max-w-xs">
+          {data.branches.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
+          ))}
+        </Select>
+        {/* Ready-made services & offers (or a copy of another salon) → only edit prices */}
+        <Button variant="soft" disabled={!branchId} onClick={() => setPresets(true)}>
+          <Ico name="tags" /> {t('presetsButton')}
+        </Button>
+      </div>
+      {services.length === 0 && offers.length === 0 && branchId && (
+        <Card className="flex flex-wrap items-center gap-3 border-brand-500/50 bg-brand-50 dark:bg-brand-500/10">
+          <Icon3D name="tags" tone="amber" size="sm" />
+          <p className="min-w-0 flex-1 text-sm font-bold">{t('presetsEmpty')}</p>
+          <Button size="sm" onClick={() => setPresets(true)}>
+            <Ico name="plus" /> {t('presetsButton')}
+          </Button>
+        </Card>
+      )}
 
       <Card>
         <div className="mb-3 flex items-center gap-2">
@@ -78,6 +95,7 @@ export function CatalogPanel({ data, act }: { data: AdminData; act: Act }) {
         </div>
       </Card>
 
+      {presets && <CatalogPresets data={data} branchId={branchId} act={act} onClose={() => setPresets(false)} />}
       {svc && <ServiceModal value={svc} onClose={() => setSvc(null)} act={act} />}
       {offer && <OfferModal value={offer} services={services} onClose={() => setOffer(null)} act={act} />}
     </div>

@@ -1,4 +1,4 @@
-import { handler, HttpError, numv, ok, requireBarber, str } from '@/lib/server/http';
+import { handler, HttpError, numv, ok, requireBarberCtx, str } from '@/lib/server/http';
 import { db, must } from '@/lib/server/supabase';
 import {
   expireGrace,
@@ -40,7 +40,8 @@ async function ownTicket(barberId: string, ticketId: string): Promise<QueueTicke
 }
 
 export const POST = handler(async (req: Request) => {
-  const barberId = await requireBarber();
+  // byOwner = the owner working as this barber (owner work mode): same rules, no self-alerts
+  const { id: barberId, byOwner } = await requireBarberCtx();
   const body = await req.json().catch(() => ({}));
   const type = str(body.type, 40);
   const now = new Date().toISOString();
@@ -159,7 +160,7 @@ export const POST = handler(async (req: Request) => {
       if (finalPrice < pd.price) {
         // owner sees discounts given at the chair
         const barber = await getBarber(barberId);
-        await notify({ owner: true }, messages.ownerDiscount(barber.display_name, pd.price, finalPrice, str(body.reason, 300) || null), `discount:${txId}`);
+        if (!byOwner) await notify({ owner: true }, messages.ownerDiscount(barber.display_name, pd.price, finalPrice, str(body.reason, 300) || null), `discount:${txId}`);
       }
       await notifyQueueProgress(barberId);
       return ok({ ok: true, txId });
@@ -270,11 +271,11 @@ export const POST = handler(async (req: Request) => {
           p_new_price: numv(body.newPrice),
           p_new_baksheesh: null,
           p_reason: str(body.reason, 300) || null,
-          p_editor: `barber:${barber.display_name}`,
+          p_editor: byOwner ? `owner:${barber.display_name}` : `barber:${barber.display_name}`,
           p_tip_to_wallet: alamiConfig.money.baksheeshToWallet,
         }),
       );
-      if (numv(body.newPrice) < Number(tx.final_price)) {
+      if (!byOwner && numv(body.newPrice) < Number(tx.final_price)) {
         await notify(
           { owner: true },
           messages.ownerDiscount(barber.display_name, Number(tx.final_price), numv(body.newPrice), str(body.reason, 300) || null),
@@ -288,12 +289,15 @@ export const POST = handler(async (req: Request) => {
       const amount = numv(body.amount);
       const description = str(body.description, 120);
       if (!description || !(amount > 0)) throw new HttpError(400, 'BAD_REQUEST');
-      const paidBy = ['shop_cash', 'barber_pocket'].includes(body.paidBy) ? body.paidBy : 'shop_cash';
+      // Expenses are ONE shared list per salon: what the owner enters here is the same row the
+      // owner dashboard shows (paid by the owner, nothing to reimburse) – never a duplicate.
+      const paidBy = byOwner ? 'owner' : ['shop_cash', 'barber_pocket'].includes(body.paidBy) ? body.paidBy : 'shop_cash';
       const category = (alamiConfig.expenses.categories as readonly string[]).includes(body.category) ? body.category : 'other';
-      const exp = must(
-        await db().from('shop_expenses').insert({ branch_id: barber.branch_id, barber_id: barberId, description, category, amount, paid_by: paidBy }).select('id').single(),
-      ) as { id: string };
-      await notify({ owner: true }, messages.ownerExpense(barber.display_name, description, amount, paidBy === 'barber_pocket'), `expense:${exp.id}`);
+      const row = { branch_id: barber.branch_id, barber_id: byOwner ? null : barberId, description, category, amount, paid_by: paidBy };
+      let ins = await db().from('shop_expenses').insert({ ...row, created_by: byOwner ? 'owner' : 'barber' }).select('id').single();
+      if (ins.error && /created_by/.test(ins.error.message)) ins = await db().from('shop_expenses').insert(row).select('id').single(); // migration 007 not run yet
+      const exp = must(ins) as { id: string };
+      if (!byOwner) await notify({ owner: true }, messages.ownerExpense(barber.display_name, description, amount, paidBy === 'barber_pocket'), `expense:${exp.id}`);
       return ok({ ok: true });
     }
   }

@@ -73,6 +73,7 @@ var l=localStorage.getItem(k.lang)||${JSON.stringify(alamiConfig.ui.defaultLang)
 var d=document.documentElement;
 if(t==='dark'){d.classList.add('dark')}else{d.classList.remove('dark')}
 d.setAttribute('data-lang',l);d.setAttribute('lang',l==='ar'?'ar':'ar-MA');
+var u=navigator.userAgent||'';if(/iPhone|iPad|iPod/.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)){d.classList.add('ios')}
 }catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

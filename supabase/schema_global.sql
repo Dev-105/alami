@@ -1,7 +1,7 @@
 -- =====================================================================
 --  Alami (النوبة) – CONSOLIDATED GLOBAL SCHEMA  (single file, final state)
 --
---  = schema.sql + grants.sql + migrations 002, 003, 004, 005, 006, written
+--  = schema.sql + grants.sql + migrations 002, 003, 004, 005, 006, 007, written
 --    directly as the FINAL structure (not replayed patches). Running this one
 --    file on a fresh Supabase database gives the complete, up-to-date schema,
 --    business functions, security, scheduled expiry job and demo data.
@@ -250,6 +250,8 @@ create table shop_expenses (
   paid_by        text not null default 'shop_cash' check (paid_by in ('shop_cash','barber_pocket','owner')),
   reimbursed     boolean not null default false,
   reimbursed_at  timestamptz,
+  created_by     text not null default 'owner',     -- 'owner' | 'barber' (who entered it)
+  deleted_at     timestamptz,                       -- soft delete: kept for the log, never counted
   expense_date   date not null default alami_today(),
   created_at     timestamptz not null default now()
 );
@@ -705,7 +707,8 @@ begin
 
   select coalesce(sum(amount),0) into v_exp
     from shop_expenses
-   where branch_id = p_branch_id and expense_date >= v_from and expense_date < v_to;
+   where branch_id = p_branch_id and expense_date >= v_from and expense_date < v_to
+     and deleted_at is null;   -- deleted expenses never count
 
   select coalesce(jsonb_agg(x), '[]'::jsonb) into v_break from (
     select t.barber_id, b.display_name, count(*) as count,
