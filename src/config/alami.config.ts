@@ -15,6 +15,14 @@ export const alamiConfig = {
 
   /** Shop local time zone – all "today", breaks and hours use it. */
   timeZone: 'Africa/Casablanca',
+  /**
+   * Fixed shop clock offset from UTC, identical on the server AND in every browser.
+   * Time-zone databases disagree about Morocco (Node said GMT+1 while browsers / Windows
+   * say GMT+0), which shifted opening hours by one hour. A fixed offset removes that.
+   *   '+00:00' (default) · '+01:00' · 'auto' = use the time-zone database (timeZone above).
+   * Override with NEXT_PUBLIC_ALAMI_UTC_OFFSET (e.g. during Ramadan / if Morocco changes).
+   */
+  utcOffset: process.env.NEXT_PUBLIC_ALAMI_UTC_OFFSET || '+00:00',
   currency: 'DH',
 
   ui: {

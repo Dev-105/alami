@@ -22,6 +22,8 @@ import { cx, money } from '@/lib/format';
 import type { PublicBarberDay, ServiceBubble, TicketStatus } from '@/lib/types';
 import type { I18nKey } from '@/config/i18n';
 import { Ico, serviceIcon } from '@/components/Icon';
+import { AddToCalendarPill } from '@/components/AddToCalendar';
+import type { CalEvent } from '@/lib/calendar';
 
 interface TicketData {
   serverNow: number;
@@ -81,6 +83,34 @@ export default function TicketPage() {
   const canChange = d && ['waiting', 'called'].includes(d.ticket.status);
   // Alerts are bound to this ticket only while it is active (called / you're next / removed).
   const customerPush = useMemo<PushRole | undefined>(() => (active && d ? { role: 'customer', ticketCode: d.ticket.code } : undefined), [active, d?.ticket.code]);
+
+  // "أضف في التقويم": exact computed time + salon, barber, chosen services / offer
+  const calEvent = useMemo<CalEvent | null>(() => {
+    if (!d || !d.est || !['waiting', 'called'].includes(d.ticket.status)) return null;
+    const tk = d.ticket;
+    const what = [
+      tk.offer ? (lang === 'ar' ? tk.offer.title_ar : tk.offer.title_darja) : '',
+      ...tk.services.map((s) => (lang === 'ar' ? s.name_ar : s.name_darja)),
+    ].filter(Boolean);
+    const start = d.est.startAt;
+    return {
+      uid: `ticket-${tk.code}`,
+      title: t('calendarTitle', { n: tk.number, s: d.branch.name }),
+      start,
+      end: start + Math.max(10, tk.duration_minutes) * 60_000,
+      details: [
+        `${t('barber')}: ${d.barber.display_name} (${t('chair', { n: d.barber.chair_number })})`,
+        what.length ? `${t('services')}: ${what.join(' + ')}` : '',
+        `${t('yourTicket')}: #${tk.number} (${tk.code})`,
+        t('calendarNote'),
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      location: [d.branch.name, d.branch.address].filter(Boolean).join('، '),
+      url: typeof window !== 'undefined' ? window.location.href : undefined,
+      alarmMinutes: 30,
+    };
+  }, [d, lang, t]);
 
   // Lock: remember the ticket as active on this device; release it once finished.
   useEffect(() => {
@@ -154,7 +184,7 @@ export default function TicketPage() {
       {/* customer lock: only while this ticket is active, and only if the customer enabled it */}
       {active && <DeviceLockGate scope="customer" onFallback={() => undefined} />}
       <TopBar title={d?.branch.name} push={customerPush} lockScope={active ? 'customer' : undefined} />
-      <main className="mx-auto max-w-xl space-y-4 px-4 py-5">
+      <main className="mx-auto max-w-xl space-y-4 px-4 pb-28 pt-5">
         <NetworkBanner variant="client" offline={live.offline} onRetry={live.refresh} cooldownLeft={live.cooldownLeft} />
         {!live.offline && <FreshNotice freshAt={live.freshAt} fetchedAt={live.fetchedAt} cooldownLeft={live.cooldownLeft} onRefresh={live.refresh} />}
         {customerPush && <NotifyPrompt target={customerPush} />}
@@ -279,6 +309,9 @@ export default function TicketPage() {
           </>
         )}
       </main>
+
+      {/* Right after taking a turn: hand the appointment to the phone's calendar (no login) */}
+      {d && <AddToCalendarPill code={d.ticket.code} event={calEvent} />}
 
       <Modal open={confirmLeave} onClose={() => setConfirmLeave(false)} title={t('leaveQueue')} locked={busy}>
         <p className="mb-4">{t('leaveConfirm')}</p>

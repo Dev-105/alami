@@ -13,6 +13,7 @@ import { FreshNotice } from '@/components/FreshNotice';
 import { apiGet, apiPost } from '@/lib/api';
 import { addMyTicket, deviceId, getVisibleTickets, type MyTicket } from '@/lib/myTickets';
 import { ApiError } from '@/lib/api';
+import { WelcomeAudio } from '@/components/WelcomeAudio';
 import { fmtTime } from '@/lib/time';
 import { cx, money } from '@/lib/format';
 import { alamiConfig } from '@/config/alami.config';
@@ -144,7 +145,14 @@ export default function SalonPage() {
             {/* Branch info */}
             <Card className="flex flex-wrap items-center gap-3">
               <div className="min-w-0 flex-1">
-                <h1 className="flex items-center gap-3 text-2xl font-black"><Icon3D name="shop" size="lg" />{data.branch.name}</h1>
+                <div className="flex items-center gap-3">
+                  <h1 className="flex min-w-0 flex-1 items-center gap-3 text-2xl font-black">
+                    <Icon3D name="shop" size="lg" />
+                    <span className="truncate">{data.branch.name}</span>
+                  </h1>
+                  {/* welcome audio: tap to play, tap again to stop */}
+                  <WelcomeAudio />
+                </div>
                 {data.branch.address && (
                   <div className="mt-1 text-sm text-zinc-500">
                     <Ico name="location" /> {data.branch.address}{' '}

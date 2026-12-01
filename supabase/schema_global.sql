@@ -1,7 +1,7 @@
 -- =====================================================================
 --  Alami (النوبة) – CONSOLIDATED GLOBAL SCHEMA  (single file, final state)
 --
---  = schema.sql + grants.sql + migrations 002, 003, 004, 005, 006, 007, written
+--  = schema.sql + grants.sql + migrations 002, 003, 004, 005, 006, 007, 008, written
 --    directly as the FINAL structure (not replayed patches). Running this one
 --    file on a fresh Supabase database gives the complete, up-to-date schema,
 --    business functions, security, scheduled expiry job and demo data.
@@ -32,9 +32,11 @@ create schema if not exists extensions;
 create extension if not exists pgcrypto with schema extensions;
 
 -- Local "today" for the shop (Morocco)
+-- Shop "today" with the SAME fixed UTC offset as the app (alamiConfig.utcOffset, default +00:00).
+-- Change the interval if you change NEXT_PUBLIC_ALAMI_UTC_OFFSET (e.g. '60 minutes' for +01:00).
 create or replace function alami_today() returns date
 language sql stable as $$
-  select (now() at time zone 'Africa/Casablanca')::date
+  select ((now() at time zone 'UTC') + interval '0 minutes')::date
 $$;
 
 

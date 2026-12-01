@@ -2,6 +2,17 @@ import { alamiConfig } from '@/config/alami.config';
 
 const TZ = alamiConfig.timeZone;
 
+/** '+01:00' / '-02:30' / '60' → minutes; 'auto' / invalid → null (use the tz database). */
+function parseOffset(v: string): number | null {
+  const s = String(v ?? '').trim();
+  const m = /^([+-])?(\d{1,2})(?::?(\d{2}))?$/.exec(s);
+  if (m && s.includes(':')) return (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] ?? 0));
+  if (/^[+-]?\d+$/.test(s)) return Number(s);
+  return null;
+}
+/** Fixed shop offset (minutes) shared by server and browsers – see alamiConfig.utcOffset. */
+const FIXED = parseOffset(alamiConfig.utcOffset);
+
 const partsFmt = new Intl.DateTimeFormat('en-US', {
   timeZone: TZ,
   year: 'numeric',
@@ -14,6 +25,10 @@ const partsFmt = new Intl.DateTimeFormat('en-US', {
 });
 
 function parts(d: Date) {
+  if (FIXED !== null) {
+    const x = new Date(d.getTime() + FIXED * 60_000);
+    return { y: x.getUTCFullYear(), m: x.getUTCMonth() + 1, d: x.getUTCDate(), hh: x.getUTCHours(), mm: x.getUTCMinutes(), ss: x.getUTCSeconds() };
+  }
   const o: Record<string, number> = {};
   for (const p of partsFmt.formatToParts(d)) if (p.type !== 'literal') o[p.type] = Number(p.value);
   return { y: o.year, m: o.month, d: o.day, hh: o.hour === 24 ? 0 : o.hour, mm: o.minute, ss: o.second };
@@ -46,6 +61,7 @@ export function minutesOfDay(d: Date = new Date()): number {
 }
 
 function offsetMs(d: Date): number {
+  if (FIXED !== null) return FIXED * 60_000;
   const p = parts(d);
   const asUtc = Date.UTC(p.y, p.m - 1, p.d, p.hh, p.mm, p.ss);
   return asUtc - Math.floor(d.getTime() / 1000) * 1000;

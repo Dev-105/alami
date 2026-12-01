@@ -606,6 +606,13 @@ const errorDict = {
   presetExists: { darja: 'كاينة', ar: 'موجودة' },
   selectAll: { darja: 'علّم كلشي', ar: 'تحديد الكل' },
   errMigration007: { darja: 'خاص تدوز migration 007 ف Supabase', ar: 'يجب تشغيل migration 007 في Supabase' },
+  // add to calendar
+  addToCalendar: { darja: 'أضف في التقويم', ar: 'أضف في التقويم' },
+  calendarTitle: { darja: 'النوبة {n} · {s}', ar: 'الدور {n} · {s}' },
+  calendarNote: { darja: 'الوقت تقريبي – تبّع النوبة ديالك من الرابط', ar: 'الوقت تقريبي – تابع دورك عبر الرابط' },
+  audioPlay: { darja: 'سمع الترحيب', ar: 'تشغيل الترحيب الصوتي' },
+  audioStop: { darja: 'وقّف الصوت', ar: 'إيقاف الصوت' },
+  audioError: { darja: 'ما قدرناش نشغلو الصوت', ar: 'تعذر تشغيل الصوت' },
   errUnauthorized: { darja: 'خاصك تدخل من جديد', ar: 'يجب تسجيل الدخول مجددًا' },
 } as const;
 const dict = { ...baseDict, ...errorDict };
