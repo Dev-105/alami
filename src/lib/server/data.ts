@@ -2,7 +2,7 @@ import { randomInt } from 'crypto';
 import { alamiConfig } from '@/config/alami.config';
 import { blocksFor, dayBounds, isDayOff } from '@/lib/schedule';
 import { estimateQueue, nextStartFor, pushPastBlocks, type EstimateResult } from '@/lib/queue';
-import { addDays, localDate, minutesOfDay, timeToMin } from '@/lib/time';
+import { addDays, businessDate, minutesOfDay, timeToMin } from '@/lib/time';
 import type {
   Barber,
   Block,
@@ -17,6 +17,7 @@ import type {
 import { db, must } from './supabase';
 import { messages, notify } from './push';
 import { HttpError } from './http';
+import { ensureCustomer } from './loyalty';
 
 const MIN = 60_000;
 // All columns (so new ones like grace_minutes appear without code changes); secrets are stripped.
@@ -29,8 +30,9 @@ function publicBarber(row: Record<string, unknown>): Barber {
   return rest as unknown as Barber;
 }
 
-export const today = () => localDate();
-export const tomorrow = () => addDays(localDate(), 1);
+// Business day (rolls over at alamiConfig.businessDayStartsAt, not at midnight)
+export const today = () => businessDate();
+export const tomorrow = () => addDays(businessDate(), 1);
 
 // ---------------------------------------------------------------------------
 // Loaders
@@ -235,6 +237,84 @@ async function nextQueueNumber(barberId: string, date: string): Promise<number> 
   return rows.reduce((m, r) => Math.max(m, r.queue_number), 0) + 1;
 }
 
+/**
+ * The saved prize (won without a turn) that comes with this ticket: the one the customer
+ * picked when they have several, otherwise their only one / the oldest. The others stay saved.
+ */
+async function takeSavedReward(customerId: string, chosenId?: string): Promise<{ id: string; reward: unknown } | null> {
+  let q = db().from('customer_rewards').select('id,reward').eq('customer_id', customerId).eq('status', 'saved');
+  if (chosenId) q = q.eq('id', chosenId);
+  const r = await q.order('created_at').limit(1);
+  if (r.error) return null; // migration 012 not run
+  if (!r.data?.length) return chosenId ? takeSavedReward(customerId) : null; // stale choice → default
+  return r.data[0] as { id: string; reward: unknown };
+}
+async function markRewardUsed(id: string, ticketId: string) {
+  await db().from('customer_rewards').update({ status: 'used', used_at: new Date().toISOString(), ticket_id: ticketId }).eq('id', id).eq('status', 'saved');
+}
+
+async function uniqueCode() {
+  let code = newTicketCode();
+  for (let i = 0; i < 3; i++) {
+    const exists = must(await db().from('queue_tickets').select('id').eq('ticket_code', code).maybeSingle());
+    if (!exists) break;
+    code = newTicketCode();
+  }
+  return code;
+}
+
+/** Insert a ticket; columns from migration 009 are dropped when it has not been run yet. */
+async function insertTicket(row: Record<string, unknown>) {
+  const r = await db().from('queue_tickets').insert(row).select('*').single();
+  if (r.error && /customer_id|request_note|queue_tickets_status_check|column/.test(r.error.message)) {
+    if (row.status === 'requested') throw new HttpError(503, 'MIGRATION_009_REQUIRED');
+    const { customer_id: _c, request_note: _n, game_reward: _g, ...rest } = row;
+    void _c;
+    void _n;
+    void _g;
+    return must(await db().from('queue_tickets').insert(rest).select('*').single());
+  }
+  return must(r);
+}
+
+/**
+ * Approve an after-hours request: it joins the END of that day's queue with a number
+ * (today if the shop is open, otherwise the day it was requested for).
+ */
+export async function approveRequest(ticketId: string, barberId?: string) {
+  let q = db().from('queue_tickets').select('*').eq('id', ticketId).eq('status', 'requested');
+  if (barberId) q = q.eq('barber_id', barberId);
+  const t = must(await q.maybeSingle()) as QueueTicket | null;
+  if (!t) throw new HttpError(404, 'NOT_FOUND');
+  const date = t.service_date < today() ? today() : t.service_date;
+  const number = await nextQueueNumber(t.barber_id, date);
+  must(
+    await db()
+      .from('queue_tickets')
+      .update({ status: 'waiting', queue_number: number, service_date: date, sort_at: new Date().toISOString() })
+      .eq('id', t.id)
+      .eq('status', 'requested')
+      .select('id'),
+  );
+  await recalcBarber(t.barber_id, date);
+  await notify({ ticketId: t.id }, { ...messages.requestApproved(number, date === today()), url: `/ticket/${t.ticket_code}` }, `req-ok:${t.id}`);
+  return { number, date };
+}
+
+export async function rejectRequest(ticketId: string, barberId?: string) {
+  // 'rejected' (migration 012) – never added to the queue; older databases fall back to 'cancelled'
+  const run = (status: string) => {
+    let q = db().from('queue_tickets').update({ status, cancelled_at: new Date().toISOString() }).eq('id', ticketId).eq('status', 'requested');
+    if (barberId) q = q.eq('barber_id', barberId);
+    return q.select('id,ticket_code');
+  };
+  let res = await run('rejected');
+  if (res.error && /status_check/.test(res.error.message)) res = await run('cancelled');
+  const rows = must(res) as { id: string; ticket_code: string }[];
+  if (!rows.length) throw new HttpError(404, 'NOT_FOUND');
+  await notify({ ticketId: rows[0].id }, { ...messages.requestRejected(), url: `/ticket/${rows[0].ticket_code}` }, `req-no:${rows[0].id}`);
+}
+
 /** Duration + expected price from selected bubbles / offer. */
 export function priceAndDuration(serviceIds: string[], offerId: string | null, services: ServiceBubble[], offers: SpecialOffer[]) {
   const offer = offerId ? offers.find((o) => o.id === offerId) : undefined;
@@ -273,6 +353,11 @@ export interface CreateTicketInput {
   deviceId?: string | null;
   /** Ticket being replaced (barber switch) – ignored by the device check. */
   replacingTicketId?: string;
+  /** After hours / full: a request ("طلب") the barber or owner must approve. */
+  request?: boolean;
+  requestNote?: string;
+  /** which saved prize to apply (when the customer has several) */
+  rewardId?: string;
 }
 
 export async function createTicket(input: CreateTicketInput) {
@@ -284,7 +369,7 @@ export async function createTicket(input: CreateTicketInput) {
       .select('ticket_code')
       .eq('device_id', input.deviceId)
       .gte('service_date', today())
-      .in('status', ['waiting', 'called', 'in_service'])
+      .in('status', ['requested', 'waiting', 'called', 'in_service'])
       .limit(1);
     if (input.replacingTicketId) q = q.neq('id', input.replacingTicketId);
     const existing = must(await q) as { ticket_code: string }[];
@@ -296,6 +381,42 @@ export async function createTicket(input: CreateTicketInput) {
   const pd = priceAndDuration(input.serviceIds, input.offerId, services, offers);
   if (!pd.offer && !pd.serviceIds.length && !input.byStaff) throw new HttpError(400, 'PICK_SOMETHING');
 
+  const customer = await ensureCustomer(input.phone, input.name); // welcome coins on first visit
+  // a game prize won without a turn waits on the customer → it comes with this ticket
+  const saved = customer ? await takeSavedReward(customer.id, input.rewardId) : null;
+
+  // ---- after-hours / full: a request awaiting approval (never a hard block)
+  if (input.request && !input.slotAt) {
+    const td = await loadBarberDay(barber, branch, today());
+    // before opening → today's session; after closing / no room today → next business day
+    const date = Date.now() < td.openAt && !td.dayOff ? today() : tomorrow();
+    const day = date === td.date ? td : await loadBarberDay(barber, branch, date);
+    if (day.dayOff || !barber.is_active || barber.is_frozen) throw new HttpError(400, 'BARBER_UNAVAILABLE');
+    const code = await uniqueCode();
+    const row = {
+      branch_id: branch.id,
+      barber_id: barber.id,
+      ticket_code: code,
+      queue_number: 0, // numbered when approved
+      service_date: date,
+      client_name: input.name,
+      client_phone: input.phone || null,
+      device_id: input.deviceId || null,
+      status: 'requested',
+      sort_at: new Date().toISOString(),
+      service_ids: pd.serviceIds,
+      offer_id: pd.offer?.id ?? null,
+      duration_minutes: pd.duration,
+      expected_price: pd.price,
+      request_note: input.requestNote || null,
+      customer_id: customer?.id ?? null,
+      ...(saved ? { game_reward: saved.reward } : {}),
+    };
+    const created = (await insertTicket(row)) as QueueTicket;
+    if (saved) await markRewardUsed(saved.id, created.id);
+    return { ticket: created, beyondCutoff: false };
+  }
+
   const isBooking = !!input.slotAt;
   const date = isBooking ? tomorrow() : today();
   const day = await loadBarberDay(barber, branch, date);
@@ -303,9 +424,12 @@ export async function createTicket(input: CreateTicketInput) {
   let start: number;
 
   if (isBooking) {
-    if (!bookingOpen(branch)) throw new HttpError(400, 'BOOKING_CLOSED');
-    const slots = computeSlots(day, branch);
-    if (!slots.includes(input.slotAt!)) throw new HttpError(400, 'NO_SLOTS');
+    // the barber's own booking (a verbal agreement): any time, no booking deadline / slot grid
+    if (!input.byStaff) {
+      if (!bookingOpen(branch)) throw new HttpError(400, 'BOOKING_CLOSED');
+      const slots = computeSlots(day, branch);
+      if (!slots.includes(input.slotAt!)) throw new HttpError(400, 'NO_SLOTS');
+    }
     start = input.slotAt!;
   } else {
     if (!input.byStaff && !barberVisibleOn(day)) throw new HttpError(400, 'BARBER_UNAVAILABLE');
@@ -315,12 +439,7 @@ export async function createTicket(input: CreateTicketInput) {
   }
 
   const number = await nextQueueNumber(barber.id, date);
-  let code = newTicketCode();
-  for (let i = 0; i < 3; i++) {
-    const exists = must(await db().from('queue_tickets').select('id').eq('ticket_code', code).maybeSingle());
-    if (!exists) break;
-    code = newTicketCode();
-  }
+  const code = await uniqueCode();
 
   const row = {
     branch_id: branch.id,
@@ -341,8 +460,11 @@ export async function createTicket(input: CreateTicketInput) {
     expected_price: pd.price,
     base_estimated_at: new Date(start).toISOString(),
     current_estimated_at: new Date(start).toISOString(),
+    customer_id: customer?.id ?? null,
+    ...(saved ? { game_reward: saved.reward } : {}),
   };
-  const created = must(await db().from('queue_tickets').insert(row).select('*').single()) as QueueTicket;
+  const created = (await insertTicket(row)) as QueueTicket;
+  if (saved) await markRewardUsed(saved.id, created.id);
   await recalcBarber(barber.id, date);
   return { ticket: created, beyondCutoff: !isBooking && start >= intakeCutoff(day) };
 }
@@ -403,16 +525,15 @@ export type ServeBlock = 'SHOP_CLOSED' | 'DAY_OFF' | 'NOT_PRESENT' | 'ON_BREAK' 
 
 /**
  * Returns why serving is blocked, or null when allowed.
- * - walk-ins: only inside opening hours
- * - calling / starting: from opening time until closing + serveAfterCloseMinutes
- *   (lets the barber finish clients that were already accepted before closing)
+ * - walk-ins and calling / starting: from opening time on. After closing the barber can still
+ *   add late customers and serve them (the business day only ends at businessDayStartsAt),
+ *   so every paid service is recorded – revenue is never left untracked.
  */
 export function serveBlock(day: BarberDay, branch: Branch, kind: 'call' | 'walkin', now = Date.now()): ServeBlock | null {
+  void kind;
   const b = day.barber;
   if (b.is_frozen || !b.is_active) return 'FROZEN';
   if (!branch.is_active || now < day.openAt) return 'SHOP_CLOSED';
-  const lastMoment = kind === 'walkin' ? day.closeAt : day.closeAt + alamiConfig.timing.serveAfterCloseMinutes * MIN;
-  if (now >= lastMoment) return 'SHOP_CLOSED';
   if (day.dayOff) return 'DAY_OFF';
   if (!b.is_present_today) return 'NOT_PRESENT';
   if (b.chair_status === 'on_break') return 'ON_BREAK';

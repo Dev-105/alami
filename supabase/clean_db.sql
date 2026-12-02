@@ -28,6 +28,13 @@ exception when others then
 end $$;
 
 -- 2. Tables (children first; cascade also drops indexes, policies, triggers, FKs)
+drop table if exists public.customer_rewards          cascade;
+drop table if exists public.store_redemptions         cascade;
+drop table if exists public.store_products            cascade;
+drop table if exists public.game_plays                cascade;
+drop table if exists public.games                     cascade;
+drop table if exists public.coin_ledger               cascade;
+drop table if exists public.customers                 cascade;
 drop table if exists public.daily_exports             cascade;
 drop table if exists public.client_blocks             cascade;
 drop table if exists public.client_action_log         cascade;
@@ -59,7 +66,7 @@ begin
       and p.proname in ('alami_today', 'verify_barber_pin', 'set_barber_pin', '_bonus_pool_for',
                         'complete_ticket', 'edit_transaction_price', 'apply_wallet_adjustment',
                         'flush_bonus_pool', 'add_bonus_pool', 'archive_and_reset_month',
-                        'alami_expire_grace')
+                        'alami_expire_grace', 'coins_apply', 'game_play', 'raffle_draw')
   loop
     execute format('drop function if exists %s cascade', f.sig);
   end loop;
@@ -75,10 +82,11 @@ select
                        'barber_days_off','queue_tickets','transactions','transaction_price_logs',
                        'shop_expenses','wallet_adjustments','monthly_archive_summaries',
                        'barber_bonus_rules','barber_bonus_pools','push_subscriptions',
-                       'notification_log','client_action_log','client_blocks','daily_exports')) as alami_tables_left,
+                       'notification_log','client_action_log','client_blocks','daily_exports',
+                       'customers','coin_ledger','games','game_plays','store_products','store_redemptions','customer_rewards')) as alami_tables_left,
   (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public'
        and p.proname in ('alami_today','verify_barber_pin','set_barber_pin','_bonus_pool_for',
                          'complete_ticket','edit_transaction_price','apply_wallet_adjustment',
                          'flush_bonus_pool','add_bonus_pool','archive_and_reset_month',
-                         'alami_expire_grace')) as alami_functions_left;
+                         'alami_expire_grace','coins_apply','game_play','raffle_draw')) as alami_functions_left;

@@ -1,5 +1,5 @@
 export type ChairStatus = 'available' | 'on_break' | 'closed';
-export type TicketStatus = 'waiting' | 'called' | 'in_service' | 'done' | 'cancelled' | 'no_show';
+export type TicketStatus = 'requested' | 'waiting' | 'called' | 'in_service' | 'done' | 'cancelled' | 'no_show' | 'rejected';
 export const ACTIVE_STATUSES: TicketStatus[] = ['waiting', 'called', 'in_service'];
 
 export interface Branch {
@@ -114,6 +114,70 @@ export interface QueueTicket {
   started_at: string | null;
   finished_at: string | null;
   created_at: string;
+  /** migration 009 */
+  request_note?: string | null;
+  customer_id?: string | null;
+  game_reward?: GameReward | null;
+  rating?: number | null;
+  feedback?: string | null;
+  paid_claim?: number | null;
+  paid_mismatch?: boolean;
+  coins_awarded?: number | null;
+}
+
+export type GameKind = 'wheel' | 'raffle' | 'scratch' | 'quiz' | 'giftbox';
+export type RewardType = 'service' | 'item' | 'percent' | 'coins';
+
+/** Prize snapshot stored on the ticket (and the play) when a customer wins. */
+export interface GameReward {
+  gameId: string;
+  game: string;
+  kind: GameKind;
+  type: RewardType;
+  value: number;
+  label: string;
+}
+
+export interface Game {
+  id: string;
+  branch_id: string | null;
+  kind: GameKind;
+  title: string;
+  description: string | null;
+  is_active: boolean;
+  starts_at: string | null;
+  ends_at: string | null;
+  show_countdown: boolean;
+  eligible_service_ids: string[];
+  max_winners: number;
+  win_chance: number;
+  require_phone: boolean;
+  reward_type: RewardType;
+  reward_value: number;
+  reward_label: string | null;
+  /** quiz: one or several correct option indexes */
+  questions: { q: string; options: string[]; answer: number | number[] }[];
+  /** migration 010: wheel segments / gift boxes / scratch prizes ('none' = no prize) */
+  prizes?: GamePrize[];
+  drawn_at?: string | null;
+  created_at: string;
+}
+
+export interface GamePrize {
+  label: string;
+  type: RewardType | 'none';
+  value: number;
+}
+
+export interface StoreProduct {
+  id: string;
+  branch_id: string | null;
+  name: string;
+  description: string | null;
+  price_dh: number;
+  points_price: number;
+  is_active: boolean;
+  sort_order: number;
 }
 
 export interface Transaction {

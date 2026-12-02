@@ -439,6 +439,7 @@ export async function downloadReport(opts: { data: AdminData; from: string; to: 
         water: lang === 'ar' ? 'الماء' : 'الما',
         electricity: lang === 'ar' ? 'الكهرباء' : 'الضو',
         internet: lang === 'ar' ? 'الإنترنت' : 'الأنترنيت',
+        loyalty: 'هدايا النقاط',
         other: lang === 'ar' ? 'أخرى' : 'خرين',
       })[c] ?? c;
     const rows: (string | number | null)[][] = [

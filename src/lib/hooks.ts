@@ -86,6 +86,12 @@ interface LiveOpts {
   manualOnly?: boolean;
   /** When the user comes back to the tab/app after the cooldown, fetch immediately. */
   refreshOnReturn?: boolean;
+  /**
+   * Scheduled automatic refresh, also for manual-only screens: every `everySec` (counted from
+   * the last fetch, so it also catches up when the app comes back from the background),
+   * at most `maxCycles` times per visit (0 = unlimited). Afterwards: manual refresh only.
+   */
+  autoCycle?: { everySec: number; maxCycles: number };
 }
 
 const FETCHED_PREFIX = 'alami-fetched:';
@@ -123,6 +129,7 @@ export function useLiveData<T>(url: string | null, opts: LiveOpts = {}) {
     persistCooldown: persistOpt = false,
     refreshOnReturn: refreshOnReturnOpt = false,
     manualOnly = false,
+    autoCycle,
   } = opts;
   const persistCooldown = persistOpt || manualOnly;
   const refreshOnReturn = refreshOnReturnOpt && !manualOnly;
@@ -243,6 +250,31 @@ export function useLiveData<T>(url: string | null, opts: LiveOpts = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, intervalSec, pollEnabled, cooldownSec]);
 
+  // Scheduled auto refresh (customer: 5 min × 3, barber: 3 h unlimited).
+  const cycles = useRef(0);
+  useEffect(() => {
+    cycles.current = 0;
+  }, [url]);
+  const cycleEvery = autoCycle?.everySec ?? 0;
+  const cycleMax = autoCycle?.maxCycles ?? 0;
+  useEffect(() => {
+    if (!cycleEvery) return;
+    const due = () => {
+      if (cycleMax && cycles.current >= cycleMax) return;
+      if (!navigator.onLine || elapsedSec() < cycleEvery) return;
+      cycles.current += 1;
+      load(document.visibilityState === 'visible');
+    };
+    const id = setInterval(due, 15_000);
+    document.addEventListener('visibilitychange', due);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', due);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [load, cycleEvery, cycleMax]);
+  const autoLeft = cycleEvery && cycleMax ? Math.max(0, cycleMax - cycles.current) : null;
+
   // Coming back to the page/app after the cooldown → fetch right away (with notice).
   useEffect(() => {
     if (!refreshOnReturn) return;
@@ -301,5 +333,7 @@ export function useLiveData<T>(url: string | null, opts: LiveOpts = {}) {
     cooldownLeft,
     fetchedAt,
     freshAt,
+    /** automatic refreshes left this visit (null = unlimited / none) */
+    autoLeft,
   };
 }

@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Icon3D } from './Icon';
 import { playSound } from '@/lib/sounds';
+import { startFlames } from '@/lib/flames';
 import { alamiConfig, type Lang, type Theme } from '@/config/alami.config';
 import { translate, type I18nKey, errorKeys } from '@/config/i18n';
 import { ApiError } from '@/lib/api';
@@ -99,6 +100,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
     setToasts((x) => [...x, { id, text, kind }]);
     setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), 3500);
   }, []);
+
+  // Real particle fire around every game-winner card on any page (one shared loop)
+  useEffect(() => startFlames(), []);
 
   // Push mirrored by the service worker → in-app toast in open tabs (one per event key)
   // + cash / discount sound for money movements (plays only where staff sounds are enabled).

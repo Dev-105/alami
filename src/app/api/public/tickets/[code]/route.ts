@@ -17,7 +17,10 @@ import { alamiConfig } from '@/config/alami.config';
 import { messages, notify } from '@/lib/server/push';
 import { notifyQueueProgress } from '@/lib/server/pushEvents';
 import { assertNotBlocked, clientNet, recordAction } from '@/lib/server/abuse';
-import type { QueueTicket } from '@/lib/types';
+import type { QueueTicket, StoreProduct } from '@/lib/types';
+import { gamesFor, playGame } from '@/lib/server/games';
+import { applyCoins, serviceCoins } from '@/lib/server/loyalty';
+import { redemptionCode } from '@/lib/server/redemptions';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,7 +52,30 @@ export const GET = handler(async (_req: Request, ctx: { params: Promise<{ code: 
   }
 
   const offer = ticket.offer_id ? offers.find((o) => o.id === ticket.offer_id) : null;
+
+  // Coins, games and the points store (migration 009 – all optional)
+  const [games, cust, prods] = await Promise.all([
+    gamesFor(branch.id, ticket),
+    ticket.customer_id ? db().from('customers').select('coins').eq('id', ticket.customer_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+    db().from('store_products').select('*').eq('is_active', true).or(`branch_id.is.null,branch_id.eq.${branch.id}`).order('sort_order'),
+  ]);
+  const tx =
+    ticket.status === 'done'
+      ? ((await db().from('transactions').select('final_price').eq('ticket_id', ticket.id).maybeSingle()).data as { final_price: number } | null)
+      : null;
+
   return ok({
+    loyalty: {
+      hasPhone: !!ticket.client_phone,
+      coins: (cust.data as { coins: number } | null)?.coins ?? null,
+      products: prods.error ? [] : (prods.data as StoreProduct[]),
+      reward: ticket.game_reward ?? null,
+      feedbackDone: ticket.rating != null || ticket.coins_awarded != null || !!ticket.paid_mismatch,
+      coinsAwarded: ticket.coins_awarded ?? null,
+      paidMismatch: !!ticket.paid_mismatch,
+      canFeedback: ticket.status === 'done' && !!tx,
+    },
+    games,
     serverNow: Date.now(),
     graceMinutes: ticket.grace_minutes ?? alamiConfig.timing.graceMinutes,
     ticket: {
@@ -68,6 +94,7 @@ export const GET = handler(async (_req: Request, ctx: { params: Promise<{ code: 
       expected_price: ticket.expected_price,
       services: services.filter((s) => ticket.service_ids.includes(s.id)),
       offer: offer ? { title_darja: offer.title_darja, title_ar: offer.title_ar, price: offer.price } : null,
+      request_note: ticket.request_note ?? null,
     },
     est,
     peopleAhead:
@@ -86,6 +113,68 @@ export const POST = handler(async (req: Request, ctx: { params: Promise<{ code: 
   const { code } = await ctx.params;
   const body = await req.json().catch(() => ({}));
   const ticket = await findTicket(code);
+
+  // ---- games / feedback / points store (work outside the waiting states too)
+  if (body.action === 'play') return ok(await playGame(ticket, str(body.gameId, 64), { answers: body.answers, pick: body.pick }));
+
+  if (body.action === 'feedback') {
+    // after the cut: rating + "how much did you pay?" → coins only when the amount matches
+    if (ticket.status !== 'done') throw new HttpError(400, 'TICKET_NOT_ACTIVE');
+    if (ticket.rating != null || ticket.coins_awarded != null || ticket.paid_mismatch) throw new HttpError(409, 'ALREADY_SENT');
+    const tx = must(await db().from('transactions').select('final_price,barber_id').eq('ticket_id', ticket.id).maybeSingle()) as {
+      final_price: number;
+      barber_id: string;
+    } | null;
+    if (!tx) throw new HttpError(400, 'TICKET_NOT_ACTIVE');
+    const rating = Math.min(5, Math.max(1, Math.round(Number(body.rating)) || 5));
+    const paid = Number(body.paid);
+    const recorded = Number(tx.final_price);
+    const match = Number.isFinite(paid) && Math.abs(paid - recorded) <= alamiConfig.loyalty.paidToleranceDh;
+    let coins = 0;
+    if (match && ticket.customer_id) {
+      coins = serviceCoins(recorded);
+      await applyCoins(ticket.customer_id, coins, 'service', ticket.id, null);
+    }
+    must(
+      await db()
+        .from('queue_tickets')
+        .update({ rating, feedback: str(body.feedback, 500) || null, paid_claim: Number.isFinite(paid) ? paid : null, paid_mismatch: !match, coins_awarded: match ? coins : null })
+        .eq('id', ticket.id)
+        .select('id'),
+    );
+    if (!match) await notify({ owner: true }, messages.paidMismatch(ticket.client_name, recorded, Number.isFinite(paid) ? paid : 0), `mismatch:${ticket.id}`);
+    return ok({ ok: true, coins, match });
+  }
+
+  if (body.action === 'redeem') {
+    // spend coins on a store product: full price → free, fewer coins → proportional discount
+    if (!ticket.customer_id) throw new HttpError(400, 'PHONE_REQUIRED');
+    const p = must(await db().from('store_products').select('*').eq('id', str(body.productId, 64)).eq('is_active', true).maybeSingle()) as StoreProduct | null;
+    if (!p) throw new HttpError(404, 'NOT_FOUND');
+    const c = must(await db().from('customers').select('coins').eq('id', ticket.customer_id).maybeSingle()) as { coins: number } | null;
+    const want = Math.round(Number(body.points) || p.points_price);
+    const points = Math.min(p.points_price, want, c?.coins ?? 0);
+    if (points <= 0) throw new HttpError(400, 'NOT_ENOUGH_COINS');
+    const free = points >= p.points_price;
+    const discount = free ? Number(p.price_dh) : Math.round((Number(p.price_dh) * points) / p.points_price * 100) / 100;
+    const base = { product_id: p.id, customer_id: ticket.customer_id, points_used: points, discount_dh: discount, free };
+    // a QR code the customer saves and shows; staff scan it to confirm the hand-over (migration 011)
+    let ins = await db().from('store_redemptions').insert({ ...base, code: redemptionCode() }).select('id,code').single();
+    if (ins.error && /code/.test(ins.error.message)) ins = await db().from('store_redemptions').insert(base).select('id').single();
+    const red = must(ins) as { id: string; code?: string | null };
+    try {
+      const balance = await applyCoins(ticket.customer_id, -points, 'redeem', ticket.id, red.id);
+      return ok({ ok: true, free, discount, balance, code: red.code ?? null, product: p.name });
+    } catch (e) {
+      await db().from('store_redemptions').delete().eq('id', red.id);
+      throw e;
+    }
+  }
+
+  if (body.action === 'cancel' && ticket.status === 'requested') {
+    await db().from('queue_tickets').update({ status: 'cancelled', cancelled_at: new Date().toISOString() }).eq('id', ticket.id);
+    return ok({ ok: true });
+  }
   if (!['waiting', 'called'].includes(ticket.status)) throw new HttpError(400, 'TICKET_NOT_ACTIVE');
 
   const devId = (ticket as QueueTicket & { device_id?: string | null }).device_id ?? null;

@@ -14,12 +14,15 @@ import {
   recalcBarber,
   today,
   tomorrow,
+  approveRequest,
+  rejectRequest,
 } from '@/lib/server/data';
 import { addDays, timeToMin, zonedTime } from '@/lib/time';
 import { alamiConfig } from '@/config/alami.config';
 import { messages, notify, ticketUrl } from '@/lib/server/push';
 import { notifyQueueProgress } from '@/lib/server/pushEvents';
 import type { QueueTicket, Transaction } from '@/lib/types';
+import { prizeMath } from '@/lib/prize';
 
 export const dynamic = 'force-dynamic';
 
@@ -140,9 +143,14 @@ export const POST = handler(async (req: Request) => {
       const serviceIds: string[] = Array.isArray(body.serviceIds) ? body.serviceIds.map((x: unknown) => str(x, 64)) : t.service_ids;
       const offerId = body.offerId === undefined ? t.offer_id : str(body.offerId, 64) || null;
       const pd = priceAndDuration(serviceIds, offerId, services, offers);
-      const finalPrice = numv(body.finalPrice);
+      const collected = numv(body.finalPrice);
       // Barbers no longer enter tips; the owner's hidden bonus pool is applied in SQL.
-      if (!Number.isFinite(finalPrice) || finalPrice < 0) throw new HttpError(400, 'INVALID_AMOUNT');
+      if (!Number.isFinite(collected) || collected < 0) throw new HttpError(400, 'INVALID_AMOUNT');
+      // A game prize applied at the chair: the customer pays less (`collected`), the service is
+      // recorded at full value (commission unchanged) and the gift's worth goes to expenses.
+      const prize = body.prizeApplied ? (t.game_reward ?? null) : null;
+      const pm = prizeMath(prize, pd.price);
+      const finalPrice = Math.round((collected + (pm?.addBack ?? 0)) * 100) / 100;
       const txId = must(
         await db().rpc('complete_ticket', {
           p_ticket_id: t.id,
@@ -157,6 +165,19 @@ export const POST = handler(async (req: Request) => {
         }),
       );
       await recalcBarber(barberId);
+      if (prize && pm && pm.worth > 0) {
+        const row = {
+          branch_id: t.branch_id,
+          barber_id: null,
+          description: `جائزة لعبة: ${prize.label} · ${t.client_name} (#${t.queue_number})`.slice(0, 120),
+          category: 'loyalty',
+          amount: pm.worth,
+          paid_by: 'owner',
+        };
+        let ins = await db().from('shop_expenses').insert({ ...row, created_by: 'owner' }).select('id').single();
+        if (ins.error && /created_by/.test(ins.error.message)) ins = await db().from('shop_expenses').insert(row).select('id').single();
+        if (ins.error) console.error('[alami] prize expense', ins.error.message);
+      }
       if (finalPrice < pd.price) {
         // owner sees discounts given at the chair
         const barber = await getBarber(barberId);
@@ -164,6 +185,23 @@ export const POST = handler(async (req: Request) => {
       }
       await notifyQueueProgress(barberId);
       return ok({ ok: true, txId });
+    }
+    case 'add_booking': {
+      // barber books a customer for TOMORROW at a chosen time – no hours / deadline restriction
+      const name = str(body.name, 60);
+      const time = str(body.time, 5);
+      if (!name || !TIME_RE.test(time)) throw new HttpError(400, 'BAD_REQUEST');
+      const slotAt = zonedTime(tomorrow(), timeToMin(time)).getTime();
+      const { ticket } = await createTicket({
+        barberId,
+        name,
+        phone: str(body.phone, 20) || undefined,
+        serviceIds: Array.isArray(body.serviceIds) ? body.serviceIds.map((x: unknown) => str(x, 64)) : [],
+        offerId: str(body.offerId, 64) || null,
+        slotAt,
+        byStaff: true,
+      });
+      return ok({ code: ticket.ticket_code, number: ticket.queue_number });
     }
     case 'add_walkin': {
       const name = str(body.name, 60);
@@ -173,12 +211,23 @@ export const POST = handler(async (req: Request) => {
       const { ticket, beyondCutoff } = await createTicket({
         barberId,
         name,
+        phone: str(body.phone, 20) || undefined,
         serviceIds: Array.isArray(body.serviceIds) ? body.serviceIds.map((x: unknown) => str(x, 64)) : [],
         offerId: str(body.offerId, 64) || null,
         isWalkIn: true,
         byStaff: true,
       });
       return ok({ code: ticket.ticket_code, number: ticket.queue_number, beyondCutoff });
+    }
+
+    // ---------------- after-hours requests ("طلب")
+    case 'approve_request': {
+      const r = await approveRequest(str(body.ticketId, 64), barberId);
+      return ok({ ok: true, ...r });
+    }
+    case 'reject_request': {
+      await rejectRequest(str(body.ticketId, 64), barberId);
+      return ok({ ok: true });
     }
 
     // ---------------- schedule
@@ -238,7 +287,10 @@ export const POST = handler(async (req: Request) => {
       const s = str(body.start, 10);
       const e = str(body.end, 10) || s;
       if (!DATE_RE.test(s) || !DATE_RE.test(e) || e < s || e < today()) throw new HttpError(400, 'BAD_REQUEST');
-      await db().from('barber_days_off').insert({ barber_id: barberId, start_date: s, end_date: e, reason: str(body.reason, 120) || null });
+      const row = { barber_id: barberId, start_date: s, end_date: e, reason: str(body.reason, 120) || null };
+      // editable later: same action with the day-off id updates it
+      if (str(body.id, 64)) must(await db().from('barber_days_off').update(row).eq('id', str(body.id, 64)).eq('barber_id', barberId).select('id'));
+      else await db().from('barber_days_off').insert(row);
       if (s <= today()) await db().from('barbers').update({ is_present_today: false, chair_status: 'closed' }).eq('id', barberId);
       return ok({ ok: true });
     }

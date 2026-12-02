@@ -12,7 +12,7 @@ import { ActionButton, Badge, Button, Card, Field, Input, Modal, Select, Spinner
 import { useLiveData, useNow } from '@/lib/hooks';
 import { apiPost, apiPostQueued, ApiError, isQueued } from '@/lib/api';
 import { clearSnapshots } from '@/lib/offline';
-import { fmtTime, localDate, addDays } from '@/lib/time';
+import { fmtTime, businessDate as localDate, addDays } from '@/lib/time';
 import { cx, money, sum } from '@/lib/format';
 import { dayNames, errorKeys, type I18nKey } from '@/config/i18n';
 import { alamiConfig } from '@/config/alami.config';
@@ -25,6 +25,9 @@ import { DeviceLockGate } from '@/components/DeviceLock';
 import { playSound, soundForMovement, useStaffSounds } from '@/lib/sounds';
 import type { PushRole } from '@/lib/push';
 import { exitWorkMode, forgetBarber } from '@/lib/workMode';
+import { RedeemCodeEntry } from '@/components/customer/Store';
+import { RequestsCard, RewardBadge, TomorrowCard, WhatsAppButton, type TomorrowData } from '@/components/barber/Extras';
+import { prizeMath } from '@/lib/prize';
 
 const BARBER_PUSH: PushRole = { role: 'barber' };
 const HIDE_BALANCE_KEY = 'alami-hide-balance';
@@ -74,6 +77,10 @@ interface MeData {
   serveBlock: { call: string | null; walkin: string | null };
   graceOptions?: number[];
   headId: string | null;
+  /** after-hours requests waiting for approval */
+  requests?: QueueTicket[];
+  /** tomorrow's ordered customers */
+  tomorrow?: TomorrowData;
 }
 
 const TAB_IDS = ['queue', 'wallet', 'schedule', 'expenses', 'qr'] as const;
@@ -102,6 +109,7 @@ const catKey: Record<string, I18nKey> = {
   water: 'catWater',
   electricity: 'catElectricity',
   internet: 'catInternet',
+  loyalty: 'catLoyalty',
   other: 'catOther',
 };
 const ledgerKey: Record<string, I18nKey> = {
@@ -121,7 +129,8 @@ export default function BarberDashboard() {
   const live = useLiveData<MeData>('/api/barber/me', {
     snapshotKey: 'barber-me',
     cooldownSec: alamiConfig.timing.ownerLockSeconds, // staff: 20 s lock
-    manualOnly: true, // no auto fetch – the barber taps refresh (alerts arrive by push)
+    manualOnly: true, // the barber taps refresh any time (alerts arrive by push)…
+    autoCycle: alamiConfig.autoRefresh.barber, // …plus an automatic refresh every 3 hours
   });
   const d = live.data;
   const now = useNow(15_000);
@@ -143,8 +152,10 @@ export default function BarberDashboard() {
   const [editTx, setEditTx] = useState<BarberTx | null>(null);
   const [breakOpen, setBreakOpen] = useState<null | 'break' | 'away'>(null);
   const [dayOffOpen, setDayOffOpen] = useState(false);
+  const [dayOffEdit, setDayOffEdit] = useState<DayOff | null>(null);
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [salonQrOpen, setSalonQrOpen] = useState(false);
+  const [bookOpen, setBookOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // Session expired / installed app without cookie → silent re-login with the QR token.
@@ -378,9 +389,31 @@ export default function BarberDashboard() {
           </div>
         )}
 
+        {/* Pending requests: always visible (any tab) with a count, never mixed into the queue */}
+        {(d.requests?.length ?? 0) > 0 && (
+          <button
+            onClick={() => {
+              setTab('queue');
+              setTimeout(() => document.getElementById('requests')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+            }}
+            className="anim-in btn3d flex w-full items-center gap-3 rounded-2xl border-2 border-violet-500/60 bg-violet-600 p-3 text-start text-white"
+          >
+            <Icon3D name="ticket" tone="violet" size="sm" />
+            <span className="flex-1 font-black">{t('requestsPendingBanner', { n: d.requests!.length })}</span>
+            <span className="num flex h-8 min-w-8 items-center justify-center rounded-full bg-white px-2 text-sm font-black text-violet-700">{d.requests!.length}</span>
+          </button>
+        )}
+
         {/* ------------------------------------------------------------ QUEUE */}
         {tab === 'queue' && (
           <>
+            <RequestsCard
+              requests={d.requests ?? []}
+              services={d.services}
+              offers={d.offers}
+              onApprove={(id) => tryAct({ type: 'approve_request', ticketId: id }, { okMsg: t('requestApproved') })}
+              onReject={async (id) => (await ask({ message: t('rejectConfirm'), danger: true, confirmLabel: t('reject') })) && tryAct({ type: 'reject_request', ticketId: id })}
+            />
             <Card className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="flex flex-1 items-center gap-2 text-lg font-extrabold">
@@ -435,7 +468,8 @@ export default function BarberDashboard() {
                       // stable name → after call/start/complete the row glides to its new place
                       style={{ viewTransitionName: `q-${tk.id}` }}
                       className={cx(
-                        'rounded-2xl border p-3',
+                        'anim-in rounded-2xl border p-3',
+                        tk.game_reward && 'reward-card',
                         tk.status === 'in_service'
                           ? 'border-emerald-500 bg-emerald-500/10'
                           : tk.status === 'called'
@@ -450,6 +484,7 @@ export default function BarberDashboard() {
                             <span className="truncate">{tk.client_name}</span>
                             {tk.id === head?.id && <Badge tone="amber"><Ico name="skip" size={11} /> {t('nextInLine')}</Badge>}
                             {tk.is_walk_in && <Badge tone="blue">{t('walkIn')}</Badge>}
+                            {tk.game_reward && <RewardBadge reward={tk.game_reward} expected={Number(tk.expected_price)} />}
                             {tk.is_booking && <Badge tone="violet">{t('booking')}</Badge>}
                             {q.beyondClosing && (
                               <Badge tone="red">
@@ -477,9 +512,15 @@ export default function BarberDashboard() {
                           <div className="text-xs text-zinc-500">
                             ~{tk.duration_minutes} {t('minShort')} · {money(tk.expected_price)}
                             {tk.client_phone && (
-                              <a href={`tel:${tk.client_phone}`} className="ms-2 underline" dir="ltr">
-                                {tk.client_phone}
-                              </a>
+                              <>
+                                <a href={`tel:${tk.client_phone}`} className="ms-2 underline" dir="ltr">
+                                  {tk.client_phone}
+                                </a>{' '}
+                                <WhatsAppButton
+                                  phone={tk.client_phone}
+                                  text={t('waReminderText', { n: tk.client_name, q: tk.queue_number, t: fmtTime(q.startAt), s: d.branch.name })}
+                                />
+                              </>
                             )}
                           </div>
                         </div>
@@ -534,6 +575,8 @@ export default function BarberDashboard() {
               </h2>
               <QueueTimeline queue={d.day.queue} blocks={d.day.blocks} names={d.names} closeAt={d.day.closeAt} />
             </Card>
+
+            {d.tomorrow && <TomorrowCard data={d.tomorrow} services={d.services} offers={d.offers} onAdd={() => setBookOpen(true)} />}
           </>
         )}
 
@@ -649,7 +692,7 @@ export default function BarberDashboard() {
                 <h2 className="flex flex-1 items-center gap-2 text-lg font-extrabold">
                   <Icon3D name="vacation" size="sm" tone="violet" /> {t('daysOff')}
                 </h2>
-                <Button size="sm" variant="soft" onClick={() => setDayOffOpen(true)}>
+                <Button size="sm" variant="soft" onClick={() => (setDayOffEdit(null), setDayOffOpen(true))}>
                   <Ico name="plus" /> {t('addDayOff')}
                 </Button>
               </div>
@@ -661,7 +704,10 @@ export default function BarberDashboard() {
                       {x.start_date} → {x.end_date}
                     </span>
                     <span className="text-zinc-500">{x.reason}</span>
-                    <ActionButton iconOnly className="ms-auto text-red-600" onClick={async () => (await ask({ message: t('confirmDelete'), danger: true, confirmLabel: t('delete') })) && tryAct({ type: 'delete_day_off', id: x.id })}>
+                    <button className="ms-auto rounded-lg p-1 text-zinc-500 hover:text-brand-600" title={t('edit')} aria-label={t('edit')} onClick={() => (setDayOffEdit(x), setDayOffOpen(true))}>
+                      <Ico name="edit" size={14} />
+                    </button>
+                    <ActionButton iconOnly className="text-red-600" onClick={async () => (await ask({ message: t('confirmDelete'), danger: true, confirmLabel: t('delete') })) && tryAct({ type: 'delete_day_off', id: x.id })}>
                       <Ico name="x" />
                     </ActionButton>
                   </li>
@@ -683,6 +729,11 @@ export default function BarberDashboard() {
               </Button>
             </div>
             <p className="text-xs text-zinc-500">{t('sharedExpensesHint')}</p>
+            {/* points-store QR: confirm a customer's redemption (books the loyalty expense) */}
+            <div className="rounded-2xl bg-zinc-100 p-2.5 dark:bg-zinc-800">
+              <div className="mb-1.5 text-xs font-bold text-zinc-500">{t('redeemConfirmTitle')}</div>
+              <RedeemCodeEntry />
+            </div>
             {d.expenses.length === 0 && <p className="text-sm text-zinc-500">—</p>}
             <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
               {d.expenses.map((x) => (
@@ -720,11 +771,22 @@ export default function BarberDashboard() {
 
       {/* Bottom navigation – separate views (shared with the owner dashboard) */}
       <BottomNav
-        items={TABS.map((x) => ({ ...x, label: t(x.label), badge: x.id === 'queue' ? d.day.waitingCount : undefined }))}
+        items={TABS.map((x) => ({ ...x, label: t(x.label), badge: x.id === 'queue' ? d.day.waitingCount + (d.requests?.length ?? 0) : undefined }))}
         value={tab}
         onChange={setTab}
       />
 
+      <BookTomorrowModal
+        open={bookOpen}
+        onClose={() => setBookOpen(false)}
+        services={d.services}
+        offers={d.offers}
+        defaultTime={d.branch.open_time.slice(0, 5)}
+        onSubmit={async (body) => {
+          await act({ type: 'add_booking', ...body }, { okMsg: t('done') });
+          setBookOpen(false);
+        }}
+      />
       <WalkInModal
         open={walkInOpen}
         onClose={() => setWalkInOpen(false)}
@@ -769,10 +831,12 @@ export default function BarberDashboard() {
         />
       )}
       <DayOffModal
+        key={dayOffEdit?.id ?? 'new'}
         open={dayOffOpen}
+        value={dayOffEdit}
         onClose={() => setDayOffOpen(false)}
         onSubmit={async (body) => {
-          await act({ type: 'add_day_off', ...body }, { okMsg: t('done') });
+          await act({ type: 'add_day_off', ...body, id: dayOffEdit?.id }, { okMsg: t('done') });
           setDayOffOpen(false);
         }}
       />
@@ -852,12 +916,14 @@ type Submit = (body: Record<string, unknown>) => Promise<void>;
 function WalkInModal({ open, onClose, services, offers, onSubmit }: { open: boolean; onClose: () => void; services: ServiceBubble[]; offers: OfferWithFlag[]; onSubmit: Submit }) {
   const { t } = usePrefs();
   const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
   const [serviceIds, setServiceIds] = useState<string[]>([]);
   const [offerId, setOfferId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (open) {
       setName('');
+      setPhone('');
       setServiceIds([]);
       setOfferId(null);
     }
@@ -869,18 +935,89 @@ function WalkInModal({ open, onClose, services, offers, onSubmit }: { open: bool
         <Field label={t('name')}>
           <Input value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={60} />
         </Field>
+        <Field label={`${t('phone')} (${t('optional')})`}>
+          <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" maxLength={20} dir="ltr" />
+        </Field>
         <ServicePicker services={services} offers={offers} serviceIds={serviceIds} offerId={offerId} onChange={(s, o) => (setServiceIds(s), setOfferId(o))} />
         <Button
           className="w-full"
           disabled={busy || !name.trim()}
           onClick={async () => {
             setBusy(true);
-            const ok = await onSubmit({ name: name.trim(), serviceIds, offerId }).then(() => true, () => false);
+            const ok = await onSubmit({ name: name.trim(), phone: phone.trim(), serviceIds, offerId }).then(() => true, () => false);
             setBusy(false);
             return ok;
           }}
         >
           <Ico name="plus" /> {t('add')}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+/** Barber adds a customer to TOMORROW at any time (verbal agreement) – no hours restriction. */
+function BookTomorrowModal({
+  open,
+  onClose,
+  services,
+  offers,
+  defaultTime,
+  onSubmit,
+}: {
+  open: boolean;
+  onClose: () => void;
+  services: ServiceBubble[];
+  offers: OfferWithFlag[];
+  defaultTime: string;
+  onSubmit: Submit;
+}) {
+  const { t } = usePrefs();
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [time, setTime] = useState(defaultTime);
+  const [serviceIds, setServiceIds] = useState<string[]>([]);
+  const [offerId, setOfferId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setName('');
+      setPhone('');
+      setTime(defaultTime);
+      setServiceIds([]);
+      setOfferId(null);
+    }
+  }, [open, defaultTime]);
+  return (
+    <Modal open={open} onClose={onClose} title={<><Ico name="calendar" /> {t('addTomorrow')}</>}>
+      <p className="mb-3 text-sm text-zinc-500">{t('addTomorrowHint')}</p>
+      <div className="space-y-4">
+        <div className="grid grid-cols-[1fr_8rem] gap-3">
+          <Field label={t('name')}>
+            <Input value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={60} />
+          </Field>
+          <Field label={t('bookTime')}>
+            <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} dir="ltr" />
+          </Field>
+        </div>
+        <Field label={`${t('phone')} (${t('optional')})`}>
+          <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" maxLength={20} dir="ltr" />
+        </Field>
+        <ServicePicker services={services} offers={offers} serviceIds={serviceIds} offerId={offerId} onlyActiveOffers={false} onChange={(s, o) => (setServiceIds(s), setOfferId(o))} />
+        <Button
+          className="w-full"
+          disabled={busy || !name.trim() || !/^\d{2}:\d{2}$/.test(time)}
+          onClick={async () => {
+            setBusy(true);
+            const ok = await onSubmit({ name: name.trim(), phone: phone.trim(), time, serviceIds, offerId }).then(
+              () => true,
+              () => false,
+            );
+            setBusy(false);
+            return ok;
+          }}
+        >
+          <Ico name="calendar" /> {t('addTomorrow')} · <span className="num">{time}</span>
         </Button>
       </div>
     </Modal>
@@ -904,16 +1041,37 @@ function CompleteModal({
   const [serviceIds, setServiceIds] = useState<string[]>(ticket.service_ids);
   const [offerId, setOfferId] = useState<string | null>(ticket.offer_id);
   const expected = selectionSummary(serviceIds, offerId, services, offers).price;
-  const [finalPrice, setFinalPrice] = useState(String(ticket.expected_price));
+  const prize = ticket.game_reward && ticket.game_reward.type !== 'coins' ? ticket.game_reward : null;
+  // prize applied (default): the price field = what the customer pays; the service is recorded at
+  // full value and the prize's worth is booked as a "loyalty" expense by the server
+  const [applyPrize, setApplyPrize] = useState(!!prize);
+  const pm = applyPrize ? prizeMath(prize, expected) : null;
+  const [finalPrice, setFinalPrice] = useState(String(prizeMath(prize, Number(ticket.expected_price))?.collect ?? ticket.expected_price));
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const fp = Number(finalPrice);
-  const decrease = fp < expected;
-  const increase = fp > expected;
+  // compared with what is due after the prize (the prize itself is not a discount)
+  const due = pm ? pm.collect : expected;
+  const decrease = fp < due;
+  const increase = fp > due;
 
   return (
     <Modal open onClose={onClose} title={`${t('completeService')} · ${ticket.client_name}`} wide>
       <div className="space-y-4">
+        {prize && (
+          <div className="reward-card space-y-2 rounded-2xl border p-3 text-sm font-bold">
+            <RewardBadge reward={prize} expected={expected} />
+            <Toggle
+              checked={applyPrize}
+              onChange={(v) => {
+                setApplyPrize(v);
+                setFinalPrice(String(v ? prizeMath(prize, expected)?.collect ?? expected : expected));
+              }}
+              label={t('prizeApplyHint')}
+            />
+            {pm && pm.worth > 0 && <p className="text-xs font-semibold text-zinc-500">{t('prizeBookedNote', { a: money(pm.worth) })}</p>}
+          </div>
+        )}
         <ServicePicker
           services={services}
           offers={offers}
@@ -923,7 +1081,8 @@ function CompleteModal({
           onChange={(s, o) => {
             setServiceIds(s);
             setOfferId(o);
-            setFinalPrice(String(selectionSummary(s, o, services, offers).price));
+            const price = selectionSummary(s, o, services, offers).price;
+            setFinalPrice(String(applyPrize ? prizeMath(prize, price)?.collect ?? price : price));
           }}
         />
         <Field label={`${t('finalPrice')} (${alamiConfig.currency})`}>
@@ -931,6 +1090,11 @@ function CompleteModal({
         </Field>
         <div className="text-sm text-zinc-500">
           {t('expectedPrice')}: <b className="num">{money(expected)}</b>
+          {pm && (
+            <>
+              {' '}· {t('prizeCollect', { a: money(pm.collect) })}
+            </>
+          )}
         </div>
         {decrease && (
           <Field label={<><Ico name="warning" /> {t('reasonRequiredDecrease')}</>}>
@@ -952,7 +1116,16 @@ function CompleteModal({
           disabled={busy || !(fp >= 0) || finalPrice === '' || (decrease && !reason.trim())}
           onClick={async () => {
             setBusy(true);
-            const ok = await onSubmit({ serviceIds, offerId, finalPrice: fp, reason }).then(() => true, () => false);
+            const ok = await onSubmit({
+              serviceIds,
+              offerId,
+              finalPrice: fp,
+              reason: reason || (pm ? `${t('winner')}: ${prize!.label}` : ''),
+              prizeApplied: !!pm,
+            }).then(
+              () => true,
+              () => false,
+            );
             setBusy(false);
             return ok;
           }}
@@ -1089,16 +1262,17 @@ function BreakModal({ kind, onClose, onSubmit }: { kind: 'break' | 'away'; onClo
   );
 }
 
-function DayOffModal({ open, onClose, onSubmit }: { open: boolean; onClose: () => void; onSubmit: Submit }) {
+function DayOffModal({ open, value, onClose, onSubmit }: { open: boolean; value?: DayOff | null; onClose: () => void; onSubmit: Submit }) {
   const { t } = usePrefs();
   const tmr = addDays(localDate(), 1);
-  const [start, setStart] = useState(tmr);
-  const [end, setEnd] = useState(tmr);
-  const [reason, setReason] = useState('');
+  const [start, setStart] = useState(value?.start_date ?? tmr);
+  const [end, setEnd] = useState(value?.end_date ?? tmr);
+  const [reason, setReason] = useState(value?.reason ?? '');
   const [busy, setBusy] = useState(false);
   return (
-    <Modal open={open} onClose={onClose} title={t('addDayOff')}>
+    <Modal open={open} onClose={onClose} title={value ? t('editDayOff') : t('addDayOff')}>
       <div className="space-y-3">
+        <p className="text-xs text-zinc-500">{t('dayOffHint')}</p>
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('from')}>
             <Input type="date" value={start} min={localDate()} onChange={(e) => (setStart(e.target.value), e.target.value > end && setEnd(e.target.value))} dir="ltr" />

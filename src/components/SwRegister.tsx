@@ -9,7 +9,8 @@ import { useEffect } from 'react';
 export function SwRegister() {
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
-    const url = process.env.NODE_ENV === 'production' ? '/sw.js' : '/sw.js?mode=dev';
+    // ?v=<build id>: a new deploy = a new worker that clears the old caches
+    const url = process.env.NODE_ENV === 'production' ? `/sw.js?v=${process.env.NEXT_PUBLIC_BUILD_ID || 'v4'}` : '/sw.js?mode=dev';
     navigator.serviceWorker
       .register(url, { scope: '/' })
       .then((reg) => reg.update().catch(() => {})) // pick up a new sw.js (push handlers) right away

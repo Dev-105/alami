@@ -1,11 +1,13 @@
 import { randomBytes } from 'crypto';
 import { handler, HttpError, numv, ok, requireAdmin, str } from '@/lib/server/http';
 import { db, must } from '@/lib/server/supabase';
-import { today } from '@/lib/server/data';
+import { approveRequest, rejectRequest, today } from '@/lib/server/data';
 import { addDays } from '@/lib/time';
 import { alamiConfig } from '@/config/alami.config';
 import { messages, notify } from '@/lib/server/push';
 import { addCatalog } from '@/lib/server/catalog';
+import { applyCoins, ensureCustomer, serviceCoins } from '@/lib/server/loyalty';
+import { confirmRedemption } from '@/lib/server/redemptions';
 import { DEFAULT_OFFER_KEYS, DEFAULT_SERVICE_KEYS, presetPayload } from '@/config/presets';
 
 export const dynamic = 'force-dynamic';
@@ -174,6 +176,26 @@ export const POST = handler(async (req: Request) => {
       await db().from('barbers').update({ is_present_today: true, chair_status: 'available' }).eq('id', id!);
       return ok({ ok: true });
     }
+    case 'upsert_day_off': {
+      // owner sets / edits a barber's full day(s) off
+      const s = nullableDate(body.start);
+      const e = nullableDate(body.end) ?? s;
+      const barberId = str(body.barberId, 64);
+      if (!s || !e || e < s || !barberId) throw new HttpError(400, 'BAD_REQUEST');
+      const row = { barber_id: barberId, start_date: s, end_date: e, reason: str(body.reason, 120) || null };
+      if (id) must(await db().from('barber_days_off').update(row).eq('id', id).select('id'));
+      else must(await db().from('barber_days_off').insert(row).select('id'));
+      if (s <= today() && e >= today()) await db().from('barbers').update({ is_present_today: false, chair_status: 'closed' }).eq('id', barberId);
+      return ok({ ok: true });
+    }
+    case 'approve_request': {
+      const r = await approveRequest(str(body.ticketId, 64));
+      return ok({ ok: true, ...r });
+    }
+    case 'reject_request': {
+      await rejectRequest(str(body.ticketId, 64));
+      return ok({ ok: true });
+    }
     case 'delete_day_off': {
       await db().from('barber_days_off').delete().eq('id', id!);
       return ok({ ok: true });
@@ -232,6 +254,130 @@ export const POST = handler(async (req: Request) => {
       const added = await addCatalog(branchId, services, offers);
       return ok({ ok: true, ...added });
     }
+    // ---------------- games (الألعاب)
+    case 'upsert_game': {
+      const kinds = ['wheel', 'raffle', 'scratch', 'quiz', 'giftbox'];
+      const rewards = ['service', 'item', 'percent', 'coins'];
+      const iso = (v: unknown) => (typeof v === 'string' && v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
+      const questions = Array.isArray(body.questions)
+        ? body.questions
+            .slice(0, 10)
+            .map((q: { q?: unknown; options?: unknown; answer?: unknown }) => {
+              const options = Array.isArray(q?.options) ? q.options.slice(0, 6).map((o: unknown) => str(o, 80)).filter(Boolean) : [];
+              // one or several correct options
+              const ans = (Array.isArray(q?.answer) ? q.answer : [q?.answer]).map((x: unknown) => Math.round(numv(x))).filter((x: number) => x >= 0 && x < options.length);
+              return { q: str(q?.q, 200), options, answer: [...new Set(ans)] };
+            })
+            .filter((q: { q: string; options: string[]; answer: number[] }) => q.q && q.options.length >= 2 && q.answer.length > 0)
+        : [];
+      // outcomes: wheel segments / gift boxes / scratch prizes ('none' = try again / empty)
+      const prizes = Array.isArray(body.prizes)
+        ? body.prizes.slice(0, 12).map((p: { label?: unknown; type?: unknown; value?: unknown }) => ({
+            label: str(p?.label, 60),
+            type: [...rewards, 'none'].includes(p?.type as string) ? (p.type as string) : 'none',
+            value: Math.max(0, numv(p?.value) || 0),
+          }))
+        : [];
+      const kind = kinds.includes(body.kind) ? body.kind : 'wheel';
+      if (kind === 'wheel' && prizes.length < 3) throw new HttpError(400, 'WHEEL_NEEDS_3');
+      if (kind === 'wheel' && !prizes.some((p: { type: string }) => p.type === 'none')) throw new HttpError(400, 'WHEEL_NEEDS_BLANK');
+      if (kind === 'giftbox' && prizes.length < 2) throw new HttpError(400, 'BOXES_NEED_2');
+      if (kind === 'raffle' && !iso(body.ends_at)) throw new HttpError(400, 'RAFFLE_NEEDS_END');
+      if (['wheel', 'giftbox', 'scratch'].includes(kind) && prizes.length && !prizes.some((p: { type: string }) => p.type !== 'none'))
+        throw new HttpError(400, 'NEEDS_A_PRIZE');
+      const row = {
+        branch_id: str(body.branch_id, 64) || null,
+        kind,
+        title: str(body.title, 80),
+        description: str(body.description, 300) || null,
+        is_active: body.is_active !== false,
+        starts_at: iso(body.starts_at),
+        ends_at: iso(body.ends_at),
+        show_countdown: body.show_countdown !== false,
+        eligible_service_ids: idList(body.eligible_service_ids),
+        max_winners: Math.max(0, Math.round(numv(body.max_winners)) || 0),
+        win_chance: Math.min(100, Math.max(0, numv(body.win_chance) || 0)),
+        require_phone: body.require_phone !== false,
+        reward_type: rewards.includes(body.reward_type) ? body.reward_type : 'percent',
+        reward_value: Math.max(0, numv(body.reward_value) || 0),
+        reward_label: str(body.reward_label, 80) || null,
+        questions,
+        ...(['wheel', 'giftbox', 'scratch'].includes(kind) ? { prizes } : {}),
+      };
+      if (!row.title) throw new HttpError(400, 'BAD_REQUEST');
+      if (row.kind === 'quiz' && !questions.length) throw new HttpError(400, 'QUIZ_NEEDS_QUESTIONS');
+      const r = id ? await db().from('games').update(row).eq('id', id).select('id') : await db().from('games').insert(row).select('id');
+      if (r.error && /prizes/.test(r.error.message)) throw new HttpError(503, 'MIGRATION_010_REQUIRED');
+      if (r.error && /games/.test(r.error.message)) throw new HttpError(503, 'MIGRATION_009_REQUIRED');
+      must(r);
+      return ok({ ok: true });
+    }
+    case 'delete_game': {
+      must(await db().from('games').delete().eq('id', id!).select('id'));
+      return ok({ ok: true });
+    }
+
+    // ---------------- points store (متجر النقاط)
+    case 'upsert_product': {
+      const row = {
+        branch_id: str(body.branch_id, 64) || null,
+        name: str(body.name, 80),
+        description: str(body.description, 300) || null,
+        price_dh: Math.max(0, numv(body.price_dh) || 0),
+        points_price: Math.max(1, Math.round(numv(body.points_price)) || 0),
+        is_active: body.is_active !== false,
+        sort_order: Math.round(numv(body.sort_order)) || 0,
+      };
+      if (!row.name || !(row.points_price > 0)) throw new HttpError(400, 'BAD_REQUEST');
+      const r = id ? await db().from('store_products').update(row).eq('id', id).select('id') : await db().from('store_products').insert(row).select('id');
+      if (r.error && /store_products/.test(r.error.message)) throw new HttpError(503, 'MIGRATION_009_REQUIRED');
+      must(r);
+      return ok({ ok: true });
+    }
+    case 'delete_product': {
+      must(await db().from('store_products').delete().eq('id', id!).select('id'));
+      return ok({ ok: true });
+    }
+    case 'redemption_status': {
+      // handed over → same confirmation as a QR scan (books the loyalty expense)
+      if (body.status !== 'cancelled') {
+        const r = await confirmRedemption({ id: id! }, { kind: 'owner' }, str(body.branchId, 64) || null);
+        return ok({ ok: true, amount: r.amount });
+      }
+      // cancelled → coins go back to the customer
+      const status = 'cancelled';
+      const r = must(
+        await db().from('store_redemptions').update({ status, done_at: new Date().toISOString() }).eq('id', id!).eq('status', 'pending').select('*').maybeSingle(),
+      ) as { id: string; customer_id: string; points_used: number } | null;
+      if (!r) throw new HttpError(404, 'NOT_FOUND');
+      if (status === 'cancelled') await applyCoins(r.customer_id, r.points_used, 'refund', null, r.id);
+      return ok({ ok: true });
+    }
+    case 'adjust_coins': {
+      // owner tops up / corrects a customer's coins by phone number
+      const c = await ensureCustomer(str(body.phone, 20), str(body.name, 60) || undefined);
+      if (!c) throw new HttpError(400, 'BAD_PHONE');
+      const balance = await applyCoins(c.id, Math.round(numv(body.delta) || 0), 'admin', null, null);
+      return ok({ ok: true, balance });
+    }
+    case 'resolve_mismatch': {
+      // paid-amount conflict checked by the owner: award the coins anyway, or just close it
+      const t = must(await db().from('queue_tickets').select('id,customer_id,paid_claim').eq('id', id!).maybeSingle()) as {
+        id: string;
+        customer_id: string | null;
+        paid_claim: number | null;
+      } | null;
+      if (!t) throw new HttpError(404, 'NOT_FOUND');
+      let coins = 0;
+      if (body.award && t.customer_id) {
+        const tx = must(await db().from('transactions').select('final_price').eq('ticket_id', t.id).maybeSingle()) as { final_price: number } | null;
+        coins = serviceCoins(Number(tx?.final_price ?? 0));
+        await applyCoins(t.customer_id, coins, 'service', t.id, null);
+      }
+      must(await db().from('queue_tickets').update({ paid_mismatch: false, coins_awarded: coins }).eq('id', t.id).select('id'));
+      return ok({ ok: true, coins });
+    }
+
     case 'delete_offer': {
       must(await db().from('special_offers').delete().eq('id', id!).select('id'));
       return ok({ ok: true });

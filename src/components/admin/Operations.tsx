@@ -29,6 +29,7 @@ const catKey: Record<string, I18nKey> = {
   water: 'catWater',
   electricity: 'catElectricity',
   internet: 'catInternet',
+  loyalty: 'catLoyalty',
   other: 'catOther',
 };
 const paidKey: Record<string, I18nKey> = { shop_cash: 'paidShopCash', barber_pocket: 'paidBarberPocket', owner: 'paidOwner' };
@@ -130,7 +131,6 @@ export function LogsPanel({ data }: { data: AdminData }) {
   }, [barber, visible, branchId, data.barbers]);
 
   // Totals: counted operations only (deleted expenses never count)
-  const revenue = sum(visible.filter((o) => o.kind === 'service'), (o) => o.amount);
   const credits = sum(visible.filter((o) => o.kind === 'wallet' && o.amount > 0), (o) => o.amount);
   const debits = sum(visible.filter((o) => o.kind === 'wallet' && o.amount < 0), (o) => -o.amount);
   const expenses = sum(visible.filter((o) => o.kind === 'expense' && !o.deleted), (o) => -o.amount);
@@ -257,10 +257,11 @@ export function LogsPanel({ data }: { data: AdminData }) {
       </Card>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Stat label={t('revenue')} value={money(revenue)} tone="green" />
+        {/* movement metrics only – revenue / profit KPIs live in the overview */}
+        <Stat label={t('opsCount')} value={visible.filter((o) => !(o.kind === 'expense' && o.deleted)).length} />
+        <Stat label={t('opsPriceEdits')} value={visible.filter((o) => o.kind === 'service' && o.logs.length > 0).length} tone="amber" />
         <Stat label={t('opsCredits')} value={money(credits)} tone="green" />
-        <Stat label={t('opsDebits')} value={money(debits)} tone="red" />
-        <Stat label={t('expenses')} value={money(expenses)} tone="red" />
+        <Stat label={t('opsDebits')} value={money(debits + expenses)} tone="red" />
       </div>
 
       {!r && (live.error ? <Card className="text-red-600">{live.error.message}</Card> : <Spinner />)}

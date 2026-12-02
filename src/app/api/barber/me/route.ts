@@ -1,6 +1,6 @@
 import { handler, ok, requireBarberCtx } from '@/lib/server/http';
 import { db, must } from '@/lib/server/supabase';
-import { getBarber, getBranch, getBranchCatalog, intakeCutoff, loadBarberDay, queueHead, serveBlock, today, toPublicDay } from '@/lib/server/data';
+import { getBarber, getBranch, getBranchCatalog, intakeCutoff, loadBarberDay, queueHead, serveBlock, today, tomorrow, toPublicDay } from '@/lib/server/data';
 import { offerActiveAt, offerValidOn } from '@/lib/schedule';
 import { minutesOfDay } from '@/lib/time';
 import { alamiConfig } from '@/config/alami.config';
@@ -18,8 +18,10 @@ export const GET = handler(async () => {
   const barber = await getBarber(id);
   const branch = await getBranch(barber.branch_id);
   const date = today();
-  const [day, catalog, txs, expenses, ledger] = await Promise.all([
+  const [day, tmr, reqs, catalog, txs, expenses, ledger] = await Promise.all([
     loadBarberDay(barber, branch, date),
+    loadBarberDay(barber, branch, tomorrow()),
+    db().from('queue_tickets').select('*').eq('barber_id', id).eq('status', 'requested').gte('service_date', date).order('created_at'),
     getBranchCatalog(branch.id),
     db().from('transactions').select('*').eq('barber_id', id).eq('business_date', date).order('created_at', { ascending: false }),
     db().from('shop_expenses').select('*').eq('branch_id', branch.id).eq('expense_date', date).order('created_at', { ascending: false }),
@@ -86,7 +88,25 @@ export const GET = handler(async () => {
     services: catalog.services,
     offers: catalog.offers.filter((o) => offerValidOn(o, date)).map((o) => ({ ...o, activeNow: offerActiveAt(o, date, nowMin) })),
     transactions,
-    expenses: must(expenses),
+    // Barber scope: only their own expenses (owner work mode: the salon's shared list); never deleted ones
+    expenses: (must(expenses) as { barber_id: string | null; deleted_at?: string | null; created_by?: string }[]).filter(
+      (e) => !e.deleted_at && (byOwner ? true : e.barber_id === id),
+    ),
+    // After-hours requests waiting for this barber's approval
+    requests: reqs.error ? [] : reqs.data,
+    // Tomorrow's customers in order with estimated times (bookings + approved requests)
+    tomorrow: {
+      date: tmr.date,
+      dayOff: tmr.dayOff ?? null,
+      openAt: tmr.openAt,
+      tickets: tmr.est.ordered
+        .map((tid) => {
+          const t = tmr.tickets.find((x) => x.id === tid);
+          const e = tmr.est.estimates[tid];
+          return t && e ? { ...t, startAt: e.startAt, endAt: e.endAt } : null;
+        })
+        .filter(Boolean),
+    },
     ledger: merged.slice(0, 40),
   });
 });

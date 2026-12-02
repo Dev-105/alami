@@ -23,6 +23,8 @@ import type { PublicBarberDay, ServiceBubble, TicketStatus } from '@/lib/types';
 import type { I18nKey } from '@/config/i18n';
 import { Ico, serviceIcon } from '@/components/Icon';
 import { AddToCalendarPill } from '@/components/AddToCalendar';
+import { GamesPanel, LoyaltyPanel, type LoyaltyInfo, type PublicGame } from '@/components/customer/Fun';
+import { CoinsPill, rememberWalletTicket } from '@/components/customer/Store';
 import type { CalEvent } from '@/lib/calendar';
 
 interface TicketData {
@@ -44,7 +46,10 @@ interface TicketData {
     expected_price: number;
     services: ServiceBubble[];
     offer: { title_darja: string; title_ar: string; price: number } | null;
+    request_note?: string | null;
   };
+  loyalty?: LoyaltyInfo;
+  games?: PublicGame[];
   est: { startAt: number; endAt: number; earlyAt: number; position: number } | null;
   peopleAhead: number;
   barber: { id: string; display_name: string; chair_number: number; chair_status: string };
@@ -54,12 +59,14 @@ interface TicketData {
 }
 
 const statusKey: Record<TicketStatus, I18nKey> = {
+  requested: 'statusRequested',
   waiting: 'statusWaiting',
   called: 'statusCalled',
   in_service: 'statusInService',
   done: 'statusDone',
   cancelled: 'statusCancelled',
   no_show: 'statusNoShow',
+  rejected: 'statusRejected',
 };
 
 export default function TicketPage() {
@@ -69,7 +76,8 @@ export default function TicketPage() {
   const live = useLiveData<TicketData>(`/api/public/tickets/${code}`, {
     snapshotKey: `ticket-${code}`,
     cooldownSec: alamiConfig.timing.customerLockSeconds, // refresh button locked 30 s (survives reloads)
-    manualOnly: true, // never fetches by itself: cached state until the client taps refresh
+    manualOnly: true, // cached state until the client taps refresh…
+    autoCycle: alamiConfig.autoRefresh.customer, // …except 3 automatic refreshes, 5 min apart
   });
   const now = useNow(15_000);
   const [url, setUrl] = useState('');
@@ -79,8 +87,17 @@ export default function TicketPage() {
   const d = live.data;
 
   useEffect(() => setUrl(window.location.href), []);
-  const active = !!d && ['waiting', 'called', 'in_service'].includes(d.ticket.status);
+  const active = !!d && ['requested', 'waiting', 'called', 'in_service'].includes(d.ticket.status);
+  const requested = d?.ticket.status === 'requested';
   const canChange = d && ['waiting', 'called'].includes(d.ticket.status);
+  // just taken (from the salon page): the calendar pill counts down 5 s
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('new') === '1') {
+      setFresh(true);
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+    }
+  }, []);
   // Alerts are bound to this ticket only while it is active (called / you're next / removed).
   const customerPush = useMemo<PushRole | undefined>(() => (active && d ? { role: 'customer', ticketCode: d.ticket.code } : undefined), [active, d?.ticket.code]);
 
@@ -111,6 +128,11 @@ export default function TicketPage() {
       alarmMinutes: 30,
     };
   }, [d, lang, t]);
+
+  // persisted customer session: this ticket (with a phone) unlocks the coins + store on this device
+  useEffect(() => {
+    if (d?.loyalty?.hasPhone) rememberWalletTicket(d.ticket.code);
+  }, [d?.loyalty?.hasPhone, d?.ticket.code]);
 
   // Lock: remember the ticket as active on this device; release it once finished.
   useEffect(() => {
@@ -183,8 +205,10 @@ export default function TicketPage() {
     <>
       {/* customer lock: only while this ticket is active, and only if the customer enabled it */}
       {active && <DeviceLockGate scope="customer" onFallback={() => undefined} />}
-      <TopBar title={d?.branch.name} push={customerPush} lockScope={active ? 'customer' : undefined} />
-      <main className="mx-auto max-w-xl space-y-4 px-4 pb-28 pt-5">
+      <TopBar title={d?.branch.name} push={customerPush} lockScope={active ? 'customer' : undefined}>
+        <CoinsPill />
+      </TopBar>
+      <main className="mx-auto max-w-xl space-y-4 px-4 pb-64 pt-5">
         <NetworkBanner variant="client" offline={live.offline} onRetry={live.refresh} cooldownLeft={live.cooldownLeft} />
         {!live.offline && <FreshNotice freshAt={live.freshAt} fetchedAt={live.fetchedAt} cooldownLeft={live.cooldownLeft} onRefresh={live.refresh} />}
         {customerPush && <NotifyPrompt target={customerPush} />}
@@ -194,8 +218,10 @@ export default function TicketPage() {
         {d && (
           <>
             <Card className="relative overflow-hidden text-center">
-              <div className="text-sm font-bold text-zinc-500">{t('yourTicket')}</div>
-              <div className="num my-1 text-7xl font-black text-brand-600 dark:text-brand-400">{d.ticket.number}</div>
+              <div className="text-sm font-bold text-zinc-500">{requested || d.ticket.status === 'rejected' ? t('yourRequest') : t('yourTicket')}</div>
+              <div className="num anim-pop my-1 text-7xl font-black text-brand-600 dark:text-brand-400">
+                {requested ? <Ico name="hourglass" size={56} /> : d.ticket.status === 'rejected' ? <Ico name="x" size={56} /> : d.ticket.number}
+              </div>
               <div className="text-lg font-extrabold">{d.ticket.name}</div>
               <div className="mt-1 text-sm text-zinc-500">
                 <Ico name="chair" /> {d.barber.display_name} · {t('chair', { n: d.barber.chair_number })}
@@ -206,12 +232,28 @@ export default function TicketPage() {
                   d.ticket.status === 'called' && 'animate-pulse bg-brand-500 text-zinc-950',
                   d.ticket.status === 'in_service' && 'bg-emerald-600 text-white',
                   d.ticket.status === 'waiting' && 'bg-zinc-200 dark:bg-zinc-800',
+                  d.ticket.status === 'requested' && 'animate-pulse bg-violet-500/20 text-violet-700 dark:text-violet-300',
                   ['done'].includes(d.ticket.status) && 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
-                  ['cancelled', 'no_show'].includes(d.ticket.status) && 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300',
+                  ['cancelled', 'no_show', 'rejected'].includes(d.ticket.status) && 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300',
                 )}
               >
                 {t(statusKey[d.ticket.status])}
               </div>
+              {d.ticket.status === 'rejected' && (
+                <p className="mx-auto mt-2 max-w-sm text-sm font-semibold text-red-600 dark:text-red-400">{t('requestRejectedNote')}</p>
+              )}
+              {requested && (
+                <p className="mx-auto mt-2 max-w-sm text-sm font-semibold text-zinc-600 dark:text-zinc-300">
+                  {t('requestWaitingNote', { d: d.ticket.service_date })}
+                </p>
+              )}
+              {d.loyalty?.reward && (
+                <div className="mt-3 flex justify-center">
+                  <span className="reward-fire inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-black text-white">
+                    <Ico name="trophy" /> {t('youWon')}: {d.loyalty.reward.label}
+                  </span>
+                </div>
+              )}
               {d.ticket.status === 'no_show' && (
                 <p className="mt-2 text-sm font-bold text-red-600 dark:text-red-400">
                   <Ico name="hourglass" /> {t('graceExpiredNotice')}
@@ -261,6 +303,11 @@ export default function TicketPage() {
 
             <div className="flex flex-wrap items-center justify-center gap-2">
               
+              {requested && (
+                <Button variant="danger" onClick={() => setConfirmLeave(true)} disabled={live.offline || busy}>
+                  <Ico name="x" /> {t('cancelRequest')}
+                </Button>
+              )}
               {canChange && (
                 <>
                   {d.others.length > 0 && (
@@ -275,7 +322,10 @@ export default function TicketPage() {
               )}
             </div>
 
-            {active && (
+            {d.games && d.games.length > 0 && <GamesPanel code={d.ticket.code} games={d.games} onPlayed={live.reload} />}
+            {d.loyalty && <LoyaltyPanel code={d.ticket.code} info={d.loyalty} onChange={live.reload} />}
+
+            {active && !requested && (
               <Card>
                 <h3 className="mb-3 font-extrabold">{t('timeline')}</h3>
                 <QueueTimeline queue={d.day.queue} blocks={d.day.blocks} highlightId={d.ticket.id} closeAt={d.day.closeAt} />
@@ -311,7 +361,14 @@ export default function TicketPage() {
       </main>
 
       {/* Right after taking a turn: hand the appointment to the phone's calendar (no login) */}
-      {d && <AddToCalendarPill code={d.ticket.code} event={calEvent} />}
+      {d && (
+        <AddToCalendarPill
+          code={d.ticket.code}
+          event={calEvent}
+          countdown={fresh}
+          details={{ number: d.ticket.number, salon: d.branch.name, barber: `${d.barber.display_name} · ${t('chair', { n: d.barber.chair_number })}`, date: d.ticket.service_date }}
+        />
+      )}
 
       <Modal open={confirmLeave} onClose={() => setConfirmLeave(false)} title={t('leaveQueue')} locked={busy}>
         <p className="mb-4">{t('leaveConfirm')}</p>

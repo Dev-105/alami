@@ -34,6 +34,17 @@ export function removeSnapshot(key: string) {
   }
 }
 
+/** Forget cached views whose key starts with `prefix` (they fetch fresh on next open). */
+export function removeSnapshotsWithPrefix(prefix: string) {
+  try {
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith(snapshotPrefix + prefix))
+      .forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* ignore */
+  }
+}
+
 export function clearSnapshots() {
   try {
     Object.keys(localStorage)

@@ -52,13 +52,14 @@ export function icsUrl(e: CalEvent): string {
   return `/api/public/calendar?${p.toString()}`;
 }
 
-/** Open the right calendar flow for this device. `force` picks one explicitly. */
+/**
+ * Open the right calendar flow for this device in a NEW tab (never hijacks the ticket page).
+ * iPhone → the .ics event (Apple Calendar "Add"), others → Google Calendar's pre-filled event.
+ * `force` picks one explicitly. (With 'noopener' window.open returns null even on success,
+ * so the result cannot tell whether a popup blocker stopped it – the prompt stays tappable.)
+ */
 export function addToCalendar(e: CalEvent, force?: 'ics' | 'google') {
   const mode = force ?? (isIOS() ? 'ics' : 'google');
-  if (mode === 'ics') {
-    // same-window navigation: iOS shows the "Add to Calendar" sheet (also from the installed app)
-    window.location.href = icsUrl(e);
-  } else {
-    window.open(googleCalendarUrl(e), '_blank', 'noopener');
-  }
+  const url = mode === 'ics' ? new URL(icsUrl(e), window.location.origin).toString() : googleCalendarUrl(e);
+  window.open(url, '_blank', 'noopener,noreferrer');
 }

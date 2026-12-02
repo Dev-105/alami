@@ -1,7 +1,7 @@
 -- =====================================================================
 --  Alami (النوبة) – CONSOLIDATED GLOBAL SCHEMA  (single file, final state)
 --
---  = schema.sql + grants.sql + migrations 002, 003, 004, 005, 006, 007, 008, written
+--  = schema.sql + grants.sql + migrations 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, written
 --    directly as the FINAL structure (not replayed patches). Running this one
 --    file on a fresh Supabase database gives the complete, up-to-date schema,
 --    business functions, security, scheduled expiry job and demo data.
@@ -32,17 +32,25 @@ create schema if not exists extensions;
 create extension if not exists pgcrypto with schema extensions;
 
 -- Local "today" for the shop (Morocco)
--- Shop "today" with the SAME fixed UTC offset as the app (alamiConfig.utcOffset, default +00:00).
+-- Shop "today" with the SAME fixed UTC offset as the app (alamiConfig.utcOffset, default +00:00),
+-- rolling over at 08:00 (alamiConfig.businessDayStartsAt) so 00:01 after a 23:00 close is the same day.
 -- Change the interval if you change NEXT_PUBLIC_ALAMI_UTC_OFFSET (e.g. '60 minutes' for +01:00).
 create or replace function alami_today() returns date
 language sql stable as $$
-  select ((now() at time zone 'UTC') + interval '0 minutes')::date
+  select ((now() at time zone 'UTC') + interval '0 minutes' - interval '8 hours')::date
 $$;
 
 
 -- =====================================================================
 -- 1. CLEAN RE-RUN  (children first)
 -- =====================================================================
+drop table if exists customer_rewards          cascade;
+drop table if exists store_redemptions         cascade;
+drop table if exists store_products            cascade;
+drop table if exists game_plays                cascade;
+drop table if exists games                     cascade;
+drop table if exists coin_ledger               cascade;
+drop table if exists customers                 cascade;
 drop table if exists daily_exports             cascade;
 drop table if exists client_blocks             cascade;
 drop table if exists client_action_log         cascade;
@@ -796,6 +804,302 @@ begin
 exception when others then
   raise notice 'pg_cron not available (%): grace expiry will run from the app only', sqlerrm;
 end $$;
+
+
+-- =====================================================================
+-- 7b. REQUESTS, GAMES, COINS & POINTS STORE  (= migration 009)
+-- =====================================================================
+-- ---------------------------------------------------------------------
+-- 2. Queue tickets: 'requested' (after hours, awaiting approval) + game / coins / feedback
+-- ---------------------------------------------------------------------
+alter table queue_tickets drop constraint if exists queue_tickets_status_check;
+alter table queue_tickets add constraint queue_tickets_status_check
+  check (status in ('requested','waiting','called','in_service','done','cancelled','no_show'));
+alter table queue_tickets add column if not exists request_note  text;
+alter table queue_tickets add column if not exists customer_id   uuid;
+alter table queue_tickets add column if not exists game_reward   jsonb;          -- prize won (shown to the barber)
+alter table queue_tickets add column if not exists rating        int check (rating between 1 and 5);
+alter table queue_tickets add column if not exists feedback      text;
+alter table queue_tickets add column if not exists paid_claim    numeric(10,2);  -- what the customer says they paid
+alter table queue_tickets add column if not exists paid_mismatch boolean not null default false;
+alter table queue_tickets add column if not exists coins_awarded int;
+create index if not exists tickets_requested_idx on queue_tickets(branch_id, status) where status = 'requested';
+
+-- ---------------------------------------------------------------------
+-- 3. Customers & coins (identified by phone number – no account / login)
+-- ---------------------------------------------------------------------
+create table if not exists customers (
+  id            uuid primary key default gen_random_uuid(),
+  phone         text not null unique,
+  name          text,
+  coins         int  not null default 0 check (coins >= 0),
+  created_at    timestamptz not null default now(),
+  last_seen_at  timestamptz not null default now()
+);
+
+create table if not exists coin_ledger (
+  id             uuid primary key default gen_random_uuid(),
+  customer_id    uuid not null references customers(id) on delete cascade,
+  delta          int  not null,
+  balance_after  int  not null,
+  reason         text not null,              -- welcome | service | game | redeem | refund | admin
+  ticket_id      uuid references queue_tickets(id) on delete set null,
+  ref_id         uuid,                       -- game play / redemption id
+  created_at     timestamptz not null default now()
+);
+create index if not exists coin_ledger_customer_idx on coin_ledger(customer_id, created_at desc);
+
+do $$ begin
+  alter table queue_tickets add constraint queue_tickets_customer_fk foreign key (customer_id) references customers(id) on delete set null;
+exception when duplicate_object then null; end $$;
+
+-- ---------------------------------------------------------------------
+-- 4. Games
+-- ---------------------------------------------------------------------
+create table if not exists games (
+  id                    uuid primary key default gen_random_uuid(),
+  branch_id             uuid references branches(id) on delete cascade,  -- null = all salons
+  kind                  text not null check (kind in ('wheel','raffle','scratch','quiz','giftbox')),
+  title                 text not null,
+  description           text,
+  is_active             boolean not null default true,
+  starts_at             timestamptz,
+  ends_at               timestamptz,
+  show_countdown        boolean not null default true,
+  eligible_service_ids  uuid[] not null default '{}',  -- empty = any service
+  max_winners           int not null default 1 check (max_winners >= 0),
+  win_chance            numeric(5,2) not null default 20 check (win_chance between 0 and 100),
+  require_phone         boolean not null default true,
+  reward_type           text not null default 'percent' check (reward_type in ('service','item','percent','coins')),
+  reward_value          numeric(10,2) not null default 0,  -- % or coins
+  reward_label          text,                               -- e.g. "حسانة فابور" / "جيل"
+  questions             jsonb not null default '[]',        -- quiz: [{q, options[], answer}]
+  created_at            timestamptz not null default now()
+);
+
+create table if not exists game_plays (
+  id           uuid primary key default gen_random_uuid(),
+  game_id      uuid not null references games(id) on delete cascade,
+  ticket_id    uuid references queue_tickets(id) on delete set null,
+  customer_id  uuid references customers(id) on delete set null,
+  phone        text,
+  device_id    text,
+  won          boolean not null default false,
+  reward       jsonb,
+  created_at   timestamptz not null default now()
+);
+create unique index if not exists game_plays_ticket_uq on game_plays(game_id, ticket_id);
+create index if not exists game_plays_game_idx on game_plays(game_id, won);
+
+-- ---------------------------------------------------------------------
+-- 5. Points store
+-- ---------------------------------------------------------------------
+create table if not exists store_products (
+  id            uuid primary key default gen_random_uuid(),
+  branch_id     uuid references branches(id) on delete cascade,  -- null = all salons
+  name          text not null,
+  description   text,
+  price_dh      numeric(10,2) not null default 0 check (price_dh >= 0),
+  points_price  int not null check (points_price > 0),
+  is_active     boolean not null default true,
+  sort_order    int not null default 0,
+  created_at    timestamptz not null default now()
+);
+
+create table if not exists store_redemptions (
+  id           uuid primary key default gen_random_uuid(),
+  product_id   uuid not null references store_products(id) on delete cascade,
+  customer_id  uuid not null references customers(id) on delete cascade,
+  points_used  int not null check (points_used > 0),
+  discount_dh  numeric(10,2) not null default 0,
+  free         boolean not null default false,
+  status       text not null default 'pending' check (status in ('pending','done','cancelled')),
+  created_at   timestamptz not null default now(),
+  done_at      timestamptz
+);
+create index if not exists store_redemptions_status_idx on store_redemptions(status, created_at desc);
+
+-- ---------------------------------------------------------------------
+-- 6. Atomic helpers (server only)
+-- ---------------------------------------------------------------------
+-- Add / remove coins with a row lock; never below zero. Returns the new balance.
+create or replace function coins_apply(p_customer uuid, p_delta int, p_reason text, p_ticket uuid, p_ref uuid)
+returns int language plpgsql security definer set search_path = public as $$
+declare v int;
+begin
+  select coins into v from customers where id = p_customer for update;
+  if v is null then raise exception 'NOT_FOUND'; end if;
+  if v + p_delta < 0 then raise exception 'NOT_ENOUGH_COINS'; end if;
+  update customers set coins = v + p_delta, last_seen_at = now() where id = p_customer;
+  insert into coin_ledger (customer_id, delta, balance_after, reason, ticket_id, ref_id)
+  values (p_customer, p_delta, v + p_delta, p_reason, p_ticket, p_ref);
+  return v + p_delta;
+end $$;
+
+-- One play per (game, ticket); a win only counts while the winner cap is not reached
+-- (game row locked → no race between two customers). Returns the play row as json.
+create or replace function game_play(p_game uuid, p_ticket uuid, p_customer uuid, p_phone text, p_device text, p_win boolean, p_reward jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare g games; n int; w boolean := p_win; r game_plays;
+begin
+  select * into g from games where id = p_game for update;
+  if g.id is null or not g.is_active then raise exception 'GAME_CLOSED'; end if;
+  if g.starts_at is not null and now() < g.starts_at then raise exception 'GAME_NOT_STARTED'; end if;
+  if g.ends_at   is not null and now() >= g.ends_at  then raise exception 'GAME_CLOSED'; end if;
+  if exists (select 1 from game_plays where game_id = p_game and ticket_id = p_ticket) then raise exception 'ALREADY_PLAYED'; end if;
+  select count(*) into n from game_plays where game_id = p_game and won;
+  if n >= g.max_winners then w := false; end if;
+  insert into game_plays (game_id, ticket_id, customer_id, phone, device_id, won, reward)
+  values (p_game, p_ticket, p_customer, p_phone, p_device, w, case when w then p_reward else null end)
+  returning * into r;
+  if w then update queue_tickets set game_reward = p_reward where id = p_ticket; end if;
+  return to_jsonb(r) || jsonb_build_object('winners_left', greatest(g.max_winners - n - (case when w then 1 else 0 end), 0));
+end $$;
+
+revoke execute on function coins_apply(uuid, int, text, uuid, uuid) from public, anon, authenticated;
+revoke execute on function game_play(uuid, uuid, uuid, text, text, boolean, jsonb) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 7. Security: RLS on, no policies (server key only) + grants
+-- ---------------------------------------------------------------------
+alter table customers          enable row level security;
+alter table coin_ledger        enable row level security;
+alter table games              enable row level security;
+alter table game_plays         enable row level security;
+alter table store_products     enable row level security;
+alter table store_redemptions  enable row level security;
+
+grant all privileges on customers, coin_ledger, games, game_plays, store_products, store_redemptions to service_role;
+grant execute on function coins_apply(uuid, int, text, uuid, uuid) to service_role;
+grant execute on function game_play(uuid, uuid, uuid, text, text, boolean, jsonb) to service_role;
+
+
+-- =====================================================================
+-- 7c. GAME PRIZES + RAFFLE DRAW  (= migration 010)
+-- =====================================================================
+alter table games add column if not exists prizes   jsonb not null default '[]';
+alter table games add column if not exists drawn_at timestamptz;
+
+-- Raffle draw: random entries win (up to max_winners), once, after ends_at.
+-- p_reward is the prize snapshot stored on each winning play and ticket.
+create or replace function raffle_draw(p_game uuid, p_reward jsonb)
+returns setof game_plays language plpgsql security definer set search_path = public as $$
+declare g games;
+begin
+  select * into g from games where id = p_game for update;
+  if g.id is null or g.kind <> 'raffle' or g.drawn_at is not null then return; end if;
+  if g.ends_at is null or now() < g.ends_at then return; end if;
+  update games set drawn_at = now() where id = p_game;
+  return query
+    update game_plays p set won = true, reward = p_reward
+     where p.id in (select id from game_plays where game_id = p_game order by random() limit g.max_winners)
+    returning p.*;
+  update queue_tickets q set game_reward = p_reward
+   where q.id in (select ticket_id from game_plays where game_id = p_game and won);
+end $$;
+
+revoke execute on function raffle_draw(uuid, jsonb) from public, anon, authenticated;
+grant execute on function raffle_draw(uuid, jsonb) to service_role;
+
+
+-- =====================================================================
+-- 7d. POINTS-STORE REDEMPTION QR  (= migration 011)
+-- =====================================================================
+alter table store_redemptions add column if not exists code          text;
+alter table store_redemptions add column if not exists confirmed_by  text;
+alter table store_redemptions add column if not exists branch_id     uuid references branches(id) on delete set null;
+alter table store_redemptions add column if not exists expense_id    uuid references shop_expenses(id) on delete set null;
+
+-- codes for redemptions made before this migration
+update store_redemptions
+   set code = upper(substr(md5(id::text || random()::text), 1, 10))
+ where code is null;
+
+create unique index if not exists store_redemptions_code_uq on store_redemptions(code);
+
+
+-- =====================================================================
+-- 7e. REJECTED REQUESTS + SAVED PRIZES  (= migration 012)
+-- =====================================================================
+alter table queue_tickets drop constraint if exists queue_tickets_status_check;
+alter table queue_tickets add constraint queue_tickets_status_check
+  check (status in ('requested','waiting','called','in_service','done','cancelled','no_show','rejected'));
+
+create table if not exists customer_rewards (
+  id           uuid primary key default gen_random_uuid(),
+  customer_id  uuid not null references customers(id) on delete cascade,
+  game_id      uuid references games(id) on delete set null,
+  play_id      uuid references game_plays(id) on delete set null,
+  reward       jsonb not null,
+  status       text not null default 'saved' check (status in ('saved','used','expired')),
+  ticket_id    uuid references queue_tickets(id) on delete set null,
+  created_at   timestamptz not null default now(),
+  used_at      timestamptz
+);
+create index if not exists customer_rewards_open_idx on customer_rewards(customer_id, status, created_at);
+
+alter table customer_rewards enable row level security;
+grant all privileges on customer_rewards to service_role;
+
+-- one play per game: per ticket, and per customer / device when known
+create or replace function game_play(p_game uuid, p_ticket uuid, p_customer uuid, p_phone text, p_device text, p_win boolean, p_reward jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare g games; n int; w boolean := p_win; r game_plays;
+begin
+  select * into g from games where id = p_game for update;
+  if g.id is null or not g.is_active then raise exception 'GAME_CLOSED'; end if;
+  if g.starts_at is not null and now() < g.starts_at then raise exception 'GAME_NOT_STARTED'; end if;
+  if g.ends_at   is not null and now() >= g.ends_at  then raise exception 'GAME_CLOSED'; end if;
+  if exists (
+    select 1 from game_plays
+     where game_id = p_game
+       and ((p_ticket is not null and ticket_id = p_ticket)
+         or (p_customer is not null and customer_id = p_customer)
+         or (p_ticket is null and p_device is not null and device_id = p_device))
+  ) then raise exception 'ALREADY_PLAYED'; end if;
+  select count(*) into n from game_plays where game_id = p_game and won;
+  if n >= g.max_winners then w := false; end if;
+  insert into game_plays (game_id, ticket_id, customer_id, phone, device_id, won, reward)
+  values (p_game, p_ticket, p_customer, p_phone, p_device, w, case when w then p_reward else null end)
+  returning * into r;
+  if w and p_ticket is not null then
+    update queue_tickets set game_reward = p_reward where id = p_ticket;
+  elsif w and p_customer is not null and coalesce(p_reward->>'type', '') <> 'coins' then  -- coins are credited at once
+    -- no turn yet: keep the prize on the customer for the next visit
+    insert into customer_rewards (customer_id, game_id, play_id, reward) values (p_customer, p_game, r.id, p_reward);
+  end if;
+  return to_jsonb(r) || jsonb_build_object('winners_left', greatest(g.max_winners - n - (case when w then 1 else 0 end), 0));
+end $$;
+
+create or replace function raffle_draw(p_game uuid, p_reward jsonb)
+returns setof game_plays language plpgsql security definer set search_path = public as $$
+declare g games;
+begin
+  select * into g from games where id = p_game for update;
+  if g.id is null or g.kind <> 'raffle' or g.drawn_at is not null then return; end if;
+  if g.ends_at is null or now() < g.ends_at then return; end if;
+  update games set drawn_at = now() where id = p_game;
+  return query
+    update game_plays p set won = true, reward = p_reward
+     where p.id in (select id from game_plays where game_id = p_game order by random() limit g.max_winners)
+    returning p.*;
+  update queue_tickets q set game_reward = p_reward
+   where q.id in (select ticket_id from game_plays where game_id = p_game and won and ticket_id is not null)
+     and q.status in ('requested','waiting','called','in_service');
+  -- winners without an active turn: the prize waits for their next ticket
+  insert into customer_rewards (customer_id, game_id, play_id, reward)
+  select p.customer_id, p_game, p.id, p_reward
+    from game_plays p
+    left join queue_tickets q on q.id = p.ticket_id
+   where p.game_id = p_game and p.won and p.customer_id is not null
+     and coalesce(p_reward->>'type', '') <> 'coins'
+     and (q.id is null or q.status not in ('requested','waiting','called','in_service'));
+end $$;
+
+revoke execute on function game_play(uuid, uuid, uuid, text, text, boolean, jsonb) from public, anon, authenticated;
+revoke execute on function raffle_draw(uuid, jsonb) from public, anon, authenticated;
+grant execute on function game_play(uuid, uuid, uuid, text, text, boolean, jsonb) to service_role;
+grant execute on function raffle_draw(uuid, jsonb) to service_role;
 
 
 -- =====================================================================

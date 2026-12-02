@@ -36,6 +36,18 @@ truncate table
   public.branches
 restart identity cascade;
 
+-- Coins, games and the points store (migration 009) – skipped when not installed
+do $$
+begin
+  if to_regclass('public.customer_rewards') is not null then
+    truncate table public.customer_rewards restart identity cascade;
+  end if;
+  if to_regclass('public.customers') is not null then
+    truncate table public.store_redemptions, public.store_products, public.game_plays, public.games,
+                   public.coin_ledger, public.customers restart identity cascade;
+  end if;
+end $$;
+
 -- Check: every count must be 0
 select
   (select count(*) from public.branches)        as salons,

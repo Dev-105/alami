@@ -201,6 +201,39 @@ export const messages = {
     url: '/admin#logs',
     tag: 'owner-logs',
   }),
+  newRequest: (name: string, barber: string, forTomorrow: boolean): PushMessage => ({
+    title: { darja: `طلب جديد: ${name}`, ar: `طلب جديد: ${name}` },
+    body: {
+      darja: `${barber} · ${forTomorrow ? 'لغدا' : 'قبل الحلان'} – خاصو الموافقة ديالك`,
+      ar: `${barber} · ${forTomorrow ? 'للغد' : 'قبل الافتتاح'} – يحتاج موافقتك`,
+    },
+    url: '/barber#queue',
+    tag: 'requests',
+  }),
+  requestApproved: (n: number, isToday: boolean): PushMessage => ({
+    title: { darja: `تقبل الطلب ديالك! نوبة ${n}`, ar: `تمت الموافقة على طلبك! رقم ${n}` },
+    body: { darja: isToday ? 'دخلتي للطابور ديال اليوم.' : 'النوبة ديالك محجوزة لغدا.', ar: isToday ? 'دخلت قائمة انتظار اليوم.' : 'دورك محجوز للغد.' },
+    url: '',
+    tag: 'queue',
+  }),
+  requestRejected: (): PushMessage => ({
+    title: { darja: 'الطلب ما تقبلش', ar: 'لم تتم الموافقة على الطلب' },
+    body: { darja: 'تقدر تشد نوبة فوقت آخر.', ar: 'يمكنك حجز دور في وقت آخر.' },
+    url: '',
+    tag: 'queue',
+  }),
+  gameWinner: (name: string, n: number, prize: string): PushMessage => ({
+    title: { darja: `ربح: ${name} (نوبة ${n})`, ar: `فائز: ${name} (رقم ${n})` },
+    body: { darja: `الجائزة: ${prize}`, ar: `الجائزة: ${prize}` },
+    url: '/barber#queue',
+    tag: 'barber-queue',
+  }),
+  paidMismatch: (name: string, recorded: number, claimed: number): PushMessage => ({
+    title: { darja: `فرق فالخلاص: ${name}`, ar: `اختلاف في الدفع: ${name}` },
+    body: { darja: `مسجل ${DH(recorded)} · الكليان قال ${DH(claimed)}`, ar: `المسجل ${DH(recorded)} · الزبون صرّح بـ ${DH(claimed)}` },
+    url: '/admin#catalog',
+    tag: 'owner-logs',
+  }),
   ownerExpense: (barber: string, desc: string, amount: number, pocket: boolean): PushMessage => ({
     title: { darja: `مصروف جديد: ${DH(amount)}`, ar: `مصروف جديد: ${DH(amount)}` },
     body: {

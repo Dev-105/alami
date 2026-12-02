@@ -25,7 +25,7 @@ function LoginForm() {
       clearSnapshots();
       touch('owner'); // fresh login = verified now
       const next = sp.get('next');
-      router.replace(next && next.startsWith('/admin') ? next : '/admin');
+      router.replace(next && (next.startsWith('/admin') || /^\/r\/[A-Z0-9]+$/.test(next)) ? next : '/admin');
     } catch (err) {
       toast(errText(err), 'err');
     } finally {

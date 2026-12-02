@@ -19,6 +19,7 @@ const catKey: Record<string, I18nKey> = {
   water: 'catWater',
   electricity: 'catElectricity',
   internet: 'catInternet',
+  loyalty: 'catLoyalty',
   other: 'catOther',
 };
 const paidKey: Record<string, I18nKey> = { shop_cash: 'paidShopCash', barber_pocket: 'paidBarberPocket', owner: 'paidOwner' };

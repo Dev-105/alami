@@ -23,6 +23,12 @@ export const alamiConfig = {
    * Override with NEXT_PUBLIC_ALAMI_UTC_OFFSET (e.g. during Ramadan / if Morocco changes).
    */
   utcOffset: process.env.NEXT_PUBLIC_ALAMI_UTC_OFFSET || '+00:00',
+  /**
+   * The shop's business day starts here, not at midnight: 00:01 after a 23:00 close still
+   * belongs to the running day (late clients, after-hours requests, reports).
+   * Keep it BEFORE the earliest opening time. Must match alami_today() in SQL (migration 009).
+   */
+  businessDayStartsAt: '08:00',
   currency: 'DH',
 
   ui: {
@@ -75,6 +81,23 @@ export const alamiConfig = {
     serveAfterCloseMinutes: 60,
   },
 
+  /** Customer coins (النقاط) – identified by phone number. */
+  loyalty: {
+    welcomeCoins: 50,
+    /** After a service: round(paid × coinsPerDh) (at least minServiceCoins) + random 0…randomBonusMax. */
+    coinsPerDh: 0.2,
+    minServiceCoins: 3,
+    randomBonusMax: 5,
+    /** Paid amount the customer confirms may differ from the recorded price by this much. */
+    paidToleranceDh: 1,
+  },
+
+  /** Automatic refresh rules (besides the manual refresh button). */
+  autoRefresh: {
+    customer: { everySec: 5 * 60, maxCycles: 3 }, // then manual only
+    barber: { everySec: 3 * 60 * 60, maxCycles: 0 }, // every 3 hours, 0 = unlimited cycles
+  },
+
   booking: {
     /** Next-day bookings close after this local time the day before. */
     deadline: '23:00',
@@ -108,7 +131,7 @@ export const alamiConfig = {
   },
 
   expenses: {
-    categories: ['supplies', 'drinks', 'cleaning', 'equipment', 'rent', 'water', 'electricity', 'internet', 'other'] as const,
+    categories: ['supplies', 'drinks', 'cleaning', 'equipment', 'rent', 'water', 'electricity', 'internet', 'loyalty', 'other'] as const,
     /** categories counted as fixed bills in reports (rent, water, electricity…) */
     billCategories: ['rent', 'water', 'electricity', 'internet'] as const,
   },

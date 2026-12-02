@@ -42,6 +42,11 @@ export function localDate(d: Date = new Date()): string {
   return `${p.y}-${pad(p.m)}-${pad(p.d)}`;
 }
 
+/** Business date: like localDate but the day only changes at alamiConfig.businessDayStartsAt. */
+export function businessDate(d: Date = new Date()): string {
+  return localDate(new Date(d.getTime() - timeToMin(alamiConfig.businessDayStartsAt) * 60_000));
+}
+
 export function addDays(dateStr: string, n: number): string {
   const [y, m, d] = dateStr.split('-').map(Number);
   const t = new Date(Date.UTC(y, m - 1, d + n));

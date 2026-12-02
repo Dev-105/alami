@@ -18,6 +18,10 @@ const KNOWN_DB_CODES = [
   'AMOUNT_EXCEEDS_SAVINGS',
   'PIN_TOO_SHORT',
   'INVALID_TYPE',
+  'NOT_ENOUGH_COINS',
+  'ALREADY_PLAYED',
+  'GAME_CLOSED',
+  'GAME_NOT_STARTED',
 ];
 
 export function ok(data: unknown, init?: number) {

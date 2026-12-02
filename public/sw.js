@@ -4,12 +4,18 @@
  * - /api/*: always network (live data). Pages keep their own data snapshots
  *   in localStorage, so the owner/barbers still see last-loaded data offline.
  */
-const VERSION = 'alami-v3';
+// Registered as /sw.js?v=<build id>: every deploy installs a NEW worker whose `activate`
+// deletes the previous build's caches – a stale page / old scripts can never stick.
+const PARAMS = new URL(self.location.href).searchParams;
+const VERSION = `alami-${PARAMS.get('v') || 'v4'}`;
 // Registered as /sw.js?mode=dev during development: push only, no caching (keeps hot reload clean).
-const DEV = new URL(self.location.href).searchParams.get('mode') === 'dev';
+const DEV = PARAMS.get('mode') === 'dev';
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
-const SHELL = ['/', '/offline', '/barber', '/admin', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
+// offline.html is plain HTML (no app scripts) → it always works, whatever the build
+const SHELL = ['/', '/offline.html', '/barber', '/admin', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
+// pages that must always reflect the server right now (codes are verified live) – never cached
+const NO_CACHE = /^\/(r|gifts|redeem)\//;
 
 self.addEventListener('install', (event) => {
   if (DEV) {
@@ -59,18 +65,22 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigations: network first, cache fallback
+  // Navigations: network first (only 200s are cached, never errors / 404s), cache fallback offline
   if (req.mode === 'navigate') {
+    if (NO_CACHE.test(url.pathname)) {
+      event.respondWith(fetch(req).catch(async () => (await caches.match('/offline.html')) || Response.error()));
+      return;
+    }
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) {
+          if (res.ok && res.status === 200) {
             const copy = res.clone();
             caches.open(PAGE_CACHE).then((c) => c.put(req, copy));
           }
           return res;
         })
-        .catch(async () => (await caches.match(req)) || (await caches.match('/offline')) || Response.error()),
+        .catch(async () => (await caches.match(req)) || (await caches.match('/offline.html')) || Response.error()),
     );
   }
 });

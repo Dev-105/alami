@@ -42,7 +42,8 @@ async function registration(): Promise<ServiceWorkerRegistration> {
     existing.update().catch(() => {}); // make sure the latest sw.js (push handlers) is running
     if (existing.active) return existing;
   } else {
-    const url = process.env.NODE_ENV === 'production' ? '/sw.js' : '/sw.js?mode=dev';
+    // ?v=<build id>: a new deploy = a new worker that clears the old caches
+    const url = process.env.NODE_ENV === 'production' ? `/sw.js?v=${process.env.NEXT_PUBLIC_BUILD_ID || 'v4'}` : '/sw.js?mode=dev';
     await navigator.serviceWorker.register(url, { scope: '/' });
   }
   return Promise.race([

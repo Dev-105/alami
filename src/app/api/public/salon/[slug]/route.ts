@@ -10,8 +10,9 @@ import {
   tomorrow,
   toPublicDay,
 } from '@/lib/server/data';
-import { offerActiveAt, offerValidOn, isDayOff } from '@/lib/schedule';
+import { dayBounds, offerActiveAt, offerValidOn, isDayOff } from '@/lib/schedule';
 import { minutesOfDay } from '@/lib/time';
+import { gamesFor } from '@/lib/server/games';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +25,7 @@ export const GET = handler(async (_req: Request, ctx: { params: Promise<{ slug: 
   const nowMin = minutesOfDay();
   const tmr = tomorrow();
 
+  const games = await gamesFor(branch.id);
   const offers = catalog.offers
     .filter((o) => o.show_to_clients && offerValidOn(o, date))
     .map((o) => ({ ...o, activeNow: offerActiveAt(o, date, nowMin) }));
@@ -49,5 +51,12 @@ export const GET = handler(async (_req: Request, ctx: { params: Promise<{ slug: 
     tomorrowBarbers: days
       .filter((d) => barberVisibleOn({ ...d, dayOff: isDayOff(d.daysOff, tmr) }, true))
       .map((d) => ({ id: d.barber.id, display_name: d.barber.display_name, chair_number: d.barber.chair_number })),
+    // After hours / full: every working barber can receive a request ("طلب") to approve
+    requestBarbers: days
+      .filter((d) => !d.barber.is_frozen && !isDayOff(d.daysOff, tmr))
+      .map((d) => ({ id: d.barber.id, display_name: d.barber.display_name, chair_number: d.barber.chair_number })),
+    // Shop open right now? (outside: customers send a request instead of taking a number)
+    openNow: ((b) => Date.now() >= b.openAt && Date.now() < b.closeAt)(dayBounds(branch, date)),
+    games,
   });
 });

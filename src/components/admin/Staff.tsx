@@ -1,4 +1,6 @@
 'use client';
+import { DayOffAdminModal } from './Loyalty';
+import type { DayOff } from '@/lib/types';
 import Link from 'next/link';
 import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -120,6 +122,7 @@ function BranchModal({ value, onClose, act }: { value: Partial<Branch>; onClose:
 
 // ---------------------------------------------------------------------------
 export function BarbersPanel({ data, act }: { data: AdminData; act: Act }) {
+  const [offEdit, setOffEdit] = useState<{ barberId: string; value: DayOff | null } | null>(null);
   const { t, ask } = usePrefs();
   const [edit, setEdit] = useState<(Partial<Barber> & { pin?: string }) | null>(null);
   const [qr, setQr] = useState<Barber | null>(null);
@@ -190,11 +193,19 @@ export function BarbersPanel({ data, act }: { data: AdminData; act: Act }) {
                 >
                   <Ico name="trash" />                 </Button>
               </div>
+              <div className="mt-2 flex items-center gap-2">
+                <button className="inline-flex items-center gap-1 text-xs font-bold text-brand-600 underline dark:text-brand-400" onClick={() => setOffEdit({ barberId: b.id, value: null })}>
+                  <Ico name="vacation" size={12} /> {t('addDayOff')}
+                </button>
+              </div>
               {data.daysOff
                 .filter((x) => x.barber_id === b.id)
                 .map((x) => (
                   <div key={x.id} className="mt-2 flex items-center gap-2 text-xs text-zinc-500">
                     <Ico name="vacation" /> <span className="num">{x.start_date} → {x.end_date}</span> {x.reason}
+                    <button className="ms-auto rounded p-1 hover:text-brand-600" title={t('edit')} aria-label={t('edit')} onClick={() => setOffEdit({ barberId: b.id, value: x })}>
+                      <Ico name="edit" size={12} />
+                    </button>
                     <ActionButton iconOnly className="text-red-600" onClick={async () => (await ask({ message: t('confirmDelete'), danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_day_off', id: x.id }).catch(() => null)}>
                       <Ico name="x" />
                     </ActionButton>
@@ -206,6 +217,7 @@ export function BarbersPanel({ data, act }: { data: AdminData; act: Act }) {
       </div>
 
       {edit && <BarberModal value={edit} data={data} onClose={() => setEdit(null)} act={act} />}
+      {offEdit && <DayOffAdminModal barberId={offEdit.barberId} value={offEdit.value} act={act} onClose={() => setOffEdit(null)} />}
       <Modal open={!!qr} onClose={() => setQr(null)} title={`${t('loginQr')} · ${qr?.display_name ?? ''}`}>
         {qr && <LoginQr barber={qr} act={act} onDone={() => setQr(null)} />}
       </Modal>

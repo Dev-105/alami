@@ -12,10 +12,13 @@ export function ruleAppliesOn(rule: ScheduleRule, dateStr: string): boolean {
 
 /** Shop open / close instants for a local date. */
 export function dayBounds(branch: Pick<Branch, 'open_time' | 'close_time'>, dateStr: string) {
-  return {
-    openAt: zonedTime(dateStr, timeToMin(branch.open_time)).getTime(),
-    closeAt: zonedTime(dateStr, timeToMin(branch.close_time)).getTime(),
-  };
+  const open = timeToMin(branch.open_time);
+  const close = timeToMin(branch.close_time);
+  const openAt = zonedTime(dateStr, open).getTime();
+  let closeAt = zonedTime(dateStr, close).getTime();
+  // closing after midnight (e.g. 10:00 → 01:00) belongs to the same business day
+  if (close <= open) closeAt += 24 * 60 * 60_000;
+  return { openAt, closeAt };
 }
 
 /** Break / away blocks for a barber on a local date (sorted, epoch ms). */

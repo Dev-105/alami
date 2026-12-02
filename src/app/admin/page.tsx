@@ -10,7 +10,7 @@ import { Card, Spinner } from '@/components/ui';
 import { useLiveData } from '@/lib/hooks';
 import { alamiConfig } from '@/config/alami.config';
 import { apiPost, ApiError } from '@/lib/api';
-import { clearSnapshots } from '@/lib/offline';
+import { clearSnapshots, removeSnapshotsWithPrefix } from '@/lib/offline';
 import { restoreScroll } from '@/lib/walletNav';
 import type { AdminData } from '@/components/admin/shared';
 import { Overview, OWNER_REFRESH_EVENT } from '@/components/admin/Overview';
@@ -22,6 +22,7 @@ import { Icon3D } from '@/components/Icon';
 import { NotifyPrompt } from '@/components/Notifications';
 import { PendingExports } from '@/components/admin/PendingExports';
 import { WorkModeButton } from '@/components/admin/WorkMode';
+import { RequestsAdmin } from '@/components/admin/Loyalty';
 import { DeviceLockGate } from '@/components/DeviceLock';
 import { useStaffSounds } from '@/lib/sounds';
 import type { PushRole } from '@/lib/push';
@@ -99,6 +100,8 @@ export default function AdminDashboard() {
         <NetworkBanner variant="staff" offline={live.offline} fromCache={live.fromCache} onRetry={live.refresh} cooldownLeft={live.cooldownLeft} />
         {/* Reminder at the very top: past days whose Excel report was never downloaded */}
         {live.data && <PendingExports data={live.data} />}
+        {/* after-hours requests waiting for approval (barber or owner) */}
+        {live.data && <RequestsAdmin data={live.data} act={act} />}
         <NotifyPrompt target={OWNER_PUSH} />
         {/* Section title (navigation lives in the bottom bar) */}
         <div className="flex items-center gap-3">
@@ -106,6 +109,10 @@ export default function AdminDashboard() {
           <h1 className="flex-1 text-xl font-black">{current.label}</h1>
           <RefreshButton
             onClick={() => {
+              // full refresh: every cached owner view (other salons / periods / days) is dropped,
+              // so switching salon or section afterwards always shows up-to-date data
+              removeSnapshotsWithPrefix('admin-report:');
+              removeSnapshotsWithPrefix('admin-ops:');
               window.dispatchEvent(new Event(OWNER_REFRESH_EVENT)); // stats panel refreshes with the same tap
               return live.refresh();
             }}

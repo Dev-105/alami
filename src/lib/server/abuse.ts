@@ -2,7 +2,7 @@ import { createHmac } from 'crypto';
 import { alamiConfig } from '@/config/alami.config';
 import { db } from './supabase';
 import { HttpError } from './http';
-import { localDate } from '@/lib/time';
+import { businessDate } from '@/lib/time';
 
 /**
  * Daily anti-abuse for customers (withdraw / switch barber / take a new turn loops).
@@ -27,18 +27,18 @@ export async function assertNotBlocked(deviceId: string | null, net: string | nu
   if (deviceId) keys.push(`and(scope.eq.device,key.eq.${deviceId})`);
   if (net && alamiConfig.antiAbuse.blockNetwork) keys.push(`and(scope.eq.network,key.eq.${net})`);
   if (!keys.length) return;
-  const { data, error } = await db().from('client_blocks').select('id').eq('day', localDate()).or(keys.join(',')).limit(1);
+  const { data, error } = await db().from('client_blocks').select('id').eq('day', businessDate()).or(keys.join(',')).limit(1);
   if (!error && data?.length) throw new HttpError(429, 'DAILY_LIMIT');
 }
 
 async function block(scope: 'device' | 'network', key: string, reason: string) {
-  await db().from('client_blocks').upsert({ day: localDate(), scope, key, reason }, { onConflict: 'day,scope,key', ignoreDuplicates: true });
+  await db().from('client_blocks').upsert({ day: businessDate(), scope, key, reason }, { onConflict: 'day,scope,key', ignoreDuplicates: true });
 }
 
 /** Log an action; if the limits are now exceeded, block the device + its network for today. */
 export async function recordAction(action: Action, deviceId: string | null, net: string | null, ticketId?: string) {
   try {
-    const day = localDate();
+    const day = businessDate();
     const ins = await db().from('client_action_log').insert({ day, action, device_id: deviceId, net_hash: net, ticket_id: ticketId ?? null });
     if (ins.error) return; // migration 005 not run
     const { maxWithdrawalsPerDay, maxCombinedPerDay, maxNetworkCombinedPerDay, blockNetwork } = alamiConfig.antiAbuse;

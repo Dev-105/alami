@@ -8,6 +8,8 @@ import type { ServiceBubble, SpecialOffer } from '@/lib/types';
 import type { Act, AdminData } from './shared';
 import { Ico, Icon3D, SERVICE_ICONS, serviceIcon } from '../Icon';
 import { CatalogPresets } from './CatalogPresets';
+import { GamesAdmin, StoreAdmin } from './Loyalty';
+import { Tabs } from '@/components/ui';
 
 export function CatalogPanel({ data, act }: { data: AdminData; act: Act }) {
   const { t, lang } = usePrefs();
@@ -15,12 +17,41 @@ export function CatalogPanel({ data, act }: { data: AdminData; act: Act }) {
   const [svc, setSvc] = useState<Partial<ServiceBubble> | null>(null);
   const [offer, setOffer] = useState<Partial<SpecialOffer> | null>(null);
   const [presets, setPresets] = useState(false);
+  const [view, setView] = useState<'catalog' | 'games' | 'store'>('catalog');
   const services = data.services.filter((s) => s.branch_id === branchId);
   const offers = data.offers.filter((o) => o.branch_id === branchId);
   const names = dayNames(lang);
 
+  // Offers & services · Games · Points store (one section, three views)
+  const sections = (
+    <Tabs<'catalog' | 'games' | 'store'>
+      value={view}
+      onChange={setView}
+      tabs={[
+        { id: 'catalog', label: <><Ico name="scissors" /> {t('catalog')}</> },
+        { id: 'games', label: <><Ico name="trophy" /> {t('gamesTitle')}</> },
+        { id: 'store', label: <><Ico name="coin" /> {t('coinsAndStore')}</> },
+      ]}
+    />
+  );
+  if (view === 'games')
+    return (
+      <div className="space-y-4">
+        {sections}
+        <GamesAdmin data={data} act={act} />
+      </div>
+    );
+  if (view === 'store')
+    return (
+      <div className="space-y-4">
+        {sections}
+        <StoreAdmin data={data} act={act} />
+      </div>
+    );
+
   return (
     <div className="space-y-4">
+      {sections}
       <div className="flex flex-wrap items-center gap-2">
         <Select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="max-w-xs">
           {data.branches.map((b) => (

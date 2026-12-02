@@ -3,7 +3,10 @@ import type {
   Barber,
   Branch,
   DayOff,
+  Game,
   MonthlyArchive,
+  QueueTicket,
+  StoreProduct,
   PriceLog,
   PublicBarberDay,
   ServiceBubble,
@@ -24,6 +27,25 @@ export interface AdminData {
   archives: MonthlyArchive[];
   daysOff: DayOff[];
   live: Record<string, PublicBarberDay[]>;
+  /** migration 009 – empty until it is run */
+  requests?: QueueTicket[];
+  games?: Game[];
+  products?: StoreProduct[];
+  paidMismatches?: (Pick<QueueTicket, 'id' | 'ticket_code' | 'client_name' | 'client_phone' | 'barber_id' | 'branch_id' | 'service_date' | 'expected_price'> & {
+    paid_claim: number | null;
+    rating: number | null;
+    feedback: string | null;
+  })[];
+  redemptions?: {
+    id: string;
+    points_used: number;
+    discount_dh: number;
+    free: boolean;
+    created_at: string;
+    customer: { phone: string; name: string | null; coins: number } | null;
+    product: { name: string; price_dh: number; points_price: number } | null;
+  }[];
+  loyaltyReady?: boolean;
 }
 
 export interface ReportData {

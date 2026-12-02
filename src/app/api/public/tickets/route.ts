@@ -1,5 +1,5 @@
 import { handler, HttpError, numv, ok, str } from '@/lib/server/http';
-import { createTicket } from '@/lib/server/data';
+import { createTicket, getBarber, today } from '@/lib/server/data';
 import { messages, notify } from '@/lib/server/push';
 import { assertNotBlocked, clientNet, recordAction } from '@/lib/server/abuse';
 
@@ -23,8 +23,18 @@ export const POST = handler(async (req: Request) => {
     offerId: str(body.offerId, 64) || null,
     slotAt: slotAt && Number.isFinite(slotAt) ? slotAt : null,
     deviceId: devId,
+    request: body.request === true,
+    requestNote: str(body.note, 200) || undefined,
+    rewardId: /^[0-9a-f-]{36}$/i.test(str(body.rewardId, 40)) ? str(body.rewardId, 40) : undefined,
   });
   await recordAction('take', devId, net, ticket.id);
-  await notify({ barberId: ticket.barber_id }, messages.newClient(ticket.client_name, ticket.queue_number, ticket.is_booking), `new:${ticket.id}`);
-  return ok({ code: ticket.ticket_code }, 201);
+  if (ticket.status === 'requested') {
+    const forTomorrow = ticket.service_date > today();
+    const barber = await getBarber(ticket.barber_id);
+    await notify({ barberId: ticket.barber_id }, messages.newRequest(ticket.client_name, barber.display_name, forTomorrow), `req:${ticket.id}`);
+    await notify({ owner: true }, { ...messages.newRequest(ticket.client_name, barber.display_name, forTomorrow), url: '/admin#overview' }, `req-owner:${ticket.id}`);
+  } else {
+    await notify({ barberId: ticket.barber_id }, messages.newClient(ticket.client_name, ticket.queue_number, ticket.is_booking), `new:${ticket.id}`);
+  }
+  return ok({ code: ticket.ticket_code, requested: ticket.status === 'requested' }, 201);
 });
