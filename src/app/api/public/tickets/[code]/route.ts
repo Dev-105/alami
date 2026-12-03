@@ -21,6 +21,7 @@ import type { QueueTicket, StoreProduct } from '@/lib/types';
 import { gamesFor, playGame } from '@/lib/server/games';
 import { applyCoins, serviceCoins } from '@/lib/server/loyalty';
 import { redemptionCode } from '@/lib/server/redemptions';
+import { ticketView } from '@/lib/server/ticketView';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,78 +35,7 @@ export const GET = handler(async (_req: Request, ctx: { params: Promise<{ code: 
   const { code } = await ctx.params;
   await expireGrace(true); // an expired call shows as such right away (and unlocks the client)
   const ticket = await findTicket(code);
-  const barber = await getBarber(ticket.barber_id);
-  const branch = await getBranch(barber.branch_id);
-  const { services, offers } = await getBranchCatalog(branch.id);
-  const day = await loadBarberDay(barber, branch, ticket.service_date);
-  const est = day.est.estimates[ticket.id] ?? null;
-  const pub = toPublicDay(day);
-
-  let others: { id: string; display_name: string; waitingCount: number; nextFreeAt: number }[] = [];
-  if (['waiting', 'called'].includes(ticket.status) && ticket.service_date === today() && !ticket.is_booking) {
-    const all = (await getBranchBarbers(branch.id)).filter((b) => b.id !== barber.id);
-    const days = await loadBarberDays(branch, all, today());
-    others = days
-      .map(toPublicDay)
-      .filter((d) => d.acceptingToday)
-      .map((d) => ({ id: d.id, display_name: d.display_name, waitingCount: d.waitingCount, nextFreeAt: d.nextFreeAt }));
-  }
-
-  const offer = ticket.offer_id ? offers.find((o) => o.id === ticket.offer_id) : null;
-
-  // Coins, games and the points store (migration 009 – all optional)
-  const [games, cust, prods] = await Promise.all([
-    gamesFor(branch.id, ticket),
-    ticket.customer_id ? db().from('customers').select('coins').eq('id', ticket.customer_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
-    db().from('store_products').select('*').eq('is_active', true).or(`branch_id.is.null,branch_id.eq.${branch.id}`).order('sort_order'),
-  ]);
-  const tx =
-    ticket.status === 'done'
-      ? ((await db().from('transactions').select('final_price').eq('ticket_id', ticket.id).maybeSingle()).data as { final_price: number } | null)
-      : null;
-
-  return ok({
-    loyalty: {
-      hasPhone: !!ticket.client_phone,
-      coins: (cust.data as { coins: number } | null)?.coins ?? null,
-      products: prods.error ? [] : (prods.data as StoreProduct[]),
-      reward: ticket.game_reward ?? null,
-      feedbackDone: ticket.rating != null || ticket.coins_awarded != null || !!ticket.paid_mismatch,
-      coinsAwarded: ticket.coins_awarded ?? null,
-      paidMismatch: !!ticket.paid_mismatch,
-      canFeedback: ticket.status === 'done' && !!tx,
-    },
-    games,
-    serverNow: Date.now(),
-    graceMinutes: ticket.grace_minutes ?? alamiConfig.timing.graceMinutes,
-    ticket: {
-      id: ticket.id,
-      code: ticket.ticket_code,
-      number: ticket.queue_number,
-      name: ticket.client_name,
-      status: ticket.status,
-      service_date: ticket.service_date,
-      is_booking: ticket.is_booking,
-      is_walk_in: ticket.is_walk_in,
-      requested_slot_at: ticket.requested_slot_at,
-      base_estimated_at: ticket.base_estimated_at,
-      called_at: ticket.called_at,
-      duration_minutes: ticket.duration_minutes,
-      expected_price: ticket.expected_price,
-      services: services.filter((s) => ticket.service_ids.includes(s.id)),
-      offer: offer ? { title_darja: offer.title_darja, title_ar: offer.title_ar, price: offer.price } : null,
-      request_note: ticket.request_note ?? null,
-    },
-    est,
-    peopleAhead:
-      !est || est.position === 0
-        ? 0
-        : est.position - 1 + (day.tickets.some((x) => x.status === 'in_service') ? 1 : 0),
-    barber: { id: barber.id, display_name: barber.display_name, chair_number: barber.chair_number, chair_status: barber.chair_status },
-    branch: { name: branch.name, slug: branch.slug, address: branch.address, location_url: branch.location_url },
-    day: pub,
-    others,
-  });
+  return ok(await ticketView(ticket));
 });
 
 /** Client actions on their ticket: leave queue (سحب النوبة) or switch barber. */

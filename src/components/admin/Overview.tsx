@@ -12,6 +12,7 @@ import { addTotals, archiveTotals, groupBy, totals, type Totals } from '@/lib/st
 import { nameMaps, type AdminData, type ReportData } from './shared';
 import { Ico, Icon3D } from '../Icon';
 import { BarChart, HBarList, StackBar } from '../charts';
+import { DayIndicator, LiveStatusBadge } from '../LiveStatus';
 
 type Period = 'daily' | 'weekly' | 'monthly' | 'yearly';
 const VIEW_KEY = 'alami-owner-overview-view';
@@ -102,7 +103,9 @@ export function Overview({ data }: { data: AdminData }) {
       };
     });
     const hourRange = { from: minToTime(openMin), to: minToTime(closeMin), outside };
-    return { tot, perBarber, series, hourly, hourRange };
+    // services on credit not paid yet: in revenue, but not collected cash
+    const openCredit = report.transactions.filter((x) => x.is_credit && !x.credit_settled_at).reduce((a, x) => a + Number(x.final_price), 0);
+    return { tot, perBarber, series, hourly, hourRange, openCredit };
   }, [report, period, data.today, branchId, data.branches]);
 
 
@@ -111,6 +114,7 @@ export function Overview({ data }: { data: AdminData }) {
       {/* Live */}
       <Card>
         <h2 className="flex items-center gap-2 mb-3 text-lg font-extrabold"><Icon3D name="live" size="sm" /> {t('liveNow')}</h2>
+        <DayIndicator className="mb-3" />
         <div className="grid gap-3 sm:grid-cols-2">
           {data.branches
             .filter((b) => b.is_active)
@@ -128,9 +132,7 @@ export function Overview({ data }: { data: AdminData }) {
                         <span className="flex-1 font-bold">{x.display_name}</span>
                       )}
                       {!x.available && <Badge tone="zinc">{t('hiddenToday')}</Badge>}
-                      <Badge tone={x.chair_status === 'available' ? 'green' : x.chair_status === 'on_break' ? 'amber' : 'red'}>
-                        {x.chair_status === 'available' ? t('chairAvailable') : x.chair_status === 'on_break' ? t('chairOnBreak') : t('chairClosed')}
-                      </Badge>
+                      <LiveStatusBadge b={x} />
                       <span className="text-zinc-500">
                         <Ico name="people" /> {x.waitingCount} · <span className="num">{fmtTime(x.nextFreeAt)}</span>
                       </span>
@@ -179,6 +181,8 @@ export function Overview({ data }: { data: AdminData }) {
             <Stat label={t('netProfit')} value={money(stats.tot.net)} tone={stats.tot.net < 0 ? 'red' : 'green'} />
             <Stat label={t('bonus_short')} value={money(stats.tot.bonus)} />
             <Stat label={t('transactions')} value={stats.tot.count} />
+            {stats.openCredit > 0 && <Stat label={t('creditOpenStat')} value={money(stats.openCredit)} tone="red" />}
+            {stats.openCredit > 0 && <Stat label={t('collectedStat')} value={money(stats.tot.revenue - stats.openCredit)} tone="green" />}
           </div>
 
           {/* Charts: activity, revenue trend, money split, per barber */}

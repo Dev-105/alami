@@ -9,6 +9,7 @@ import type { I18nKey } from '@/config/i18n';
 import { nameMaps, type Act, type AdminData } from './shared';
 import { playSound } from '@/lib/sounds';
 import { Ico } from '../Icon';
+import { CreditsCard, ProductsWallet } from '../Money';
 
 const catKey: Record<string, I18nKey> = {
   supplies: 'catSupplies',
@@ -28,10 +29,33 @@ export function ExpensesPanel({ data, act }: { data: AdminData; act: Act }) {
   const { t, ask } = usePrefs();
   const names = nameMaps(data);
   const [open, setOpen] = useState(false);
+  const [pBranch, setPBranch] = useState(data.branches[0]?.id ?? '');
+  const pMoves = (data.productMoves ?? []).filter((m) => m.branch_id === pBranch);
+  const pBalance = Math.round(pMoves.reduce((a, m) => a + (m.kind === 'sale' ? 1 : -1) * Number(m.amount), 0) * 100) / 100;
   const pendingPocket = data.expenses.filter((e) => e.paid_by === 'barber_pocket' && !e.reimbursed && !e.deleted_at);
 
   return (
     <div className="space-y-3">
+      {/* credits ("نوار") of every barber: not collected until settled */}
+      {data.credits && (
+        <CreditsCard
+          rows={data.credits}
+          barberName={(id) => names.barber[id] ?? '—'}
+          onSettle={(id) => act({ type: 'settle_credit', txId: id }, t('creditSettledOk'))}
+        />
+      )}
+      {/* products wallet per salon (independent of the expenses below) */}
+      {data.productMoves && (
+        <ProductsWallet
+          balance={pBalance}
+          moves={pMoves}
+          branches={data.branches}
+          branchId={pBranch}
+          setBranchId={setPBranch}
+          onMove={(body) => act({ type: 'product_move', branchId: pBranch, ...body })}
+          onDelete={(id) => act({ type: 'delete_product_move', id })}
+        />
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={() => setOpen(true)}><Ico name="plus" /> {t('addExpense')}</Button>
         <Badge tone="red">

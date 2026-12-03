@@ -46,6 +46,34 @@ export interface AdminData {
     product: { name: string; price_dh: number; points_price: number } | null;
   }[];
   loyaltyReady?: boolean;
+  /** migration 013: open credits ("نوار") of every barber */
+  credits?: CreditRow[];
+  /** migration 013: products wallet movements (null = migration not run) */
+  productMoves?: ProductMove[] | null;
+}
+
+export interface CreditRow {
+  id: string;
+  barber_id: string;
+  branch_id?: string;
+  client_name: string | null;
+  credit_phone: string | null;
+  final_price: number;
+  description: string | null;
+  business_date: string;
+  created_at: string;
+}
+
+export interface ProductMove {
+  id: string;
+  branch_id: string;
+  barber_id: string | null;
+  kind: 'sale' | 'purchase';
+  product_name: string;
+  amount: number;
+  note: string | null;
+  created_by: string;
+  created_at: string;
 }
 
 export interface ReportData {

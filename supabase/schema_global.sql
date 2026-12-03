@@ -1,7 +1,7 @@
 -- =====================================================================
 --  Alami (النوبة) – CONSOLIDATED GLOBAL SCHEMA  (single file, final state)
 --
---  = schema.sql + grants.sql + migrations 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, written
+--  = schema.sql + grants.sql + migrations 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, 013, written
 --    directly as the FINAL structure (not replayed patches). Running this one
 --    file on a fresh Supabase database gives the complete, up-to-date schema,
 --    business functions, security, scheduled expiry job and demo data.
@@ -33,17 +33,18 @@ create extension if not exists pgcrypto with schema extensions;
 
 -- Local "today" for the shop (Morocco)
 -- Shop "today" with the SAME fixed UTC offset as the app (alamiConfig.utcOffset, default +00:00),
--- rolling over at 08:00 (alamiConfig.businessDayStartsAt) so 00:01 after a 23:00 close is the same day.
+-- the day starts at 00:00.
 -- Change the interval if you change NEXT_PUBLIC_ALAMI_UTC_OFFSET (e.g. '60 minutes' for +01:00).
 create or replace function alami_today() returns date
 language sql stable as $$
-  select ((now() at time zone 'UTC') + interval '0 minutes' - interval '8 hours')::date
+  select ((now() at time zone 'UTC') + interval '0 minutes')::date
 $$;
 
 
 -- =====================================================================
 -- 1. CLEAN RE-RUN  (children first)
 -- =====================================================================
+drop table if exists product_moves             cascade;
 drop table if exists customer_rewards          cascade;
 drop table if exists store_redemptions         cascade;
 drop table if exists store_products            cascade;
@@ -1100,6 +1101,35 @@ revoke execute on function game_play(uuid, uuid, uuid, text, text, boolean, json
 revoke execute on function raffle_draw(uuid, jsonb) from public, anon, authenticated;
 grant execute on function game_play(uuid, uuid, uuid, text, text, boolean, jsonb) to service_role;
 grant execute on function raffle_draw(uuid, jsonb) to service_role;
+
+
+-- =====================================================================
+-- 7f. CREDIT + PRODUCTS WALLET  (= migration 013; day at 00:00)
+-- =====================================================================
+-- 2. credit on transactions (not collected until settled)
+alter table transactions add column if not exists is_credit          boolean not null default false;
+alter table transactions add column if not exists credit_phone       text;
+alter table transactions add column if not exists credit_settled_at  timestamptz;
+alter table transactions add column if not exists credit_settled_by  text;
+create index if not exists transactions_open_credit_idx on transactions(branch_id, barber_id) where is_credit and credit_settled_at is null;
+
+-- 3. products wallet: sales add, purchases withdraw (independent of shop expenses)
+create table if not exists product_moves (
+  id             uuid primary key default gen_random_uuid(),
+  branch_id      uuid not null references branches(id) on delete cascade,
+  barber_id      uuid references barbers(id) on delete set null,
+  kind           text not null check (kind in ('sale','purchase')),
+  product_name   text not null,
+  amount         numeric(10,2) not null check (amount > 0),
+  note           text,
+  created_by     text not null default 'barber',
+  business_date  date not null default alami_today(),
+  created_at     timestamptz not null default now()
+);
+create index if not exists product_moves_branch_idx on product_moves(branch_id, created_at desc);
+
+alter table product_moves enable row level security;
+grant all privileges on product_moves to service_role;
 
 
 -- =====================================================================

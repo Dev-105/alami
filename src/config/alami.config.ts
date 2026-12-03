@@ -28,7 +28,7 @@ export const alamiConfig = {
    * belongs to the running day (late clients, after-hours requests, reports).
    * Keep it BEFORE the earliest opening time. Must match alami_today() in SQL (migration 009).
    */
-  businessDayStartsAt: '08:00',
+  businessDayStartsAt: '00:00',
   currency: 'DH',
 
   ui: {

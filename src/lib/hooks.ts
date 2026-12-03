@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { alamiConfig } from '@/config/alami.config';
+import { businessDate } from './time';
 import { apiGet, ApiError } from './api';
 import { flushOutbox, getOutbox, loadSnapshot, saveSnapshot } from './offline';
 import { smoothUpdate } from './smooth';
@@ -103,6 +104,15 @@ const readFetchedAt = (key?: string) => {
     return 0;
   }
 };
+/**
+ * Store data another request already returned as a screen's fresh cached copy, so that
+ * screen opens instantly without fetching it again (e.g. the ticket returned with a booking).
+ */
+export function primeSnapshot<T>(key: string, data: T) {
+  saveSnapshot(key, data);
+  writeFetchedAt(key, Date.now());
+}
+
 const writeFetchedAt = (key: string | undefined, at: number) => {
   if (!key) return;
   try {
@@ -230,7 +240,9 @@ export function useLiveData<T>(url: string | null, opts: LiveOpts = {}) {
     }
     fetchedRef.current = cachedAt;
     setFetchedAt(cachedAt);
-    if (cachedAt && (manualOnly || (Date.now() - cachedAt) / 1000 < cooldownSec)) {
+    // a copy saved on an earlier day (the day changes at 00:00) is never shown as today's state
+    const sameDay = cachedAt && businessDate(new Date(cachedAt)) === businessDate();
+    if (cachedAt && sameDay && (manualOnly || (Date.now() - cachedAt) / 1000 < cooldownSec)) {
       // cached data shown as-is: inside the lock window, or manual-only mode (user taps refresh)
       setLoading(false);
       return;

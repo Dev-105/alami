@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 /** Everything the owner dashboard manages (catalog, staff, logs, archives, live status). */
 export const GET = handler(async () => {
   await requireAdmin();
-  const [branches, barbers, services, offers, logs, expenses, archives, daysOff, reqs, games, products, mismatches, redemptions] = await Promise.all([
+  const [branches, barbers, services, offers, logs, expenses, archives, daysOff, reqs, games, products, mismatches, redemptions, credits, moves] = await Promise.all([
     db().from('branches').select('*').order('created_at'),
     db().from('barbers').select('*').eq('is_active', true).order('chair_number'), // pin_hash stripped below
     db().from('service_bubbles').select('*').order('sort_order'),
@@ -23,6 +23,9 @@ export const GET = handler(async () => {
     db().from('store_products').select('*').order('sort_order'),
     db().from('queue_tickets').select('id,ticket_code,client_name,client_phone,barber_id,branch_id,service_date,paid_claim,expected_price,rating,feedback,customer_id').eq('paid_mismatch', true).order('created_at', { ascending: false }).limit(50),
     db().from('store_redemptions').select('*, customer:customers(phone,name,coins), product:store_products(name,price_dh,points_price)').eq('status', 'pending').order('created_at', { ascending: false }).limit(100),
+    // migration 013: open credits ("نوار") of every barber + products wallets
+    db().from('transactions').select('id,barber_id,branch_id,client_name,credit_phone,final_price,description,business_date,created_at').eq('is_credit', true).is('credit_settled_at', null).order('created_at', { ascending: false }).limit(500),
+    db().from('product_moves').select('*').order('created_at', { ascending: false }).limit(2000),
   ]);
   const opt = <T,>(r: { data: T[] | null; error: unknown }) => (r.error ? [] : (r.data ?? []));
   const br = must(branches) as Branch[];
@@ -51,6 +54,8 @@ export const GET = handler(async () => {
     paidMismatches: opt(mismatches),
     redemptions: opt(redemptions),
     loyaltyReady: !games.error,
+    credits: opt(credits),
+    productMoves: moves.error ? null : opt(moves),
     live,
   });
 });

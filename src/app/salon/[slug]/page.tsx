@@ -8,12 +8,14 @@ import { NetworkBanner } from '@/components/NetworkBanner';
 import { QueueTimeline } from '@/components/QueueTimeline';
 import { ServicePicker, type OfferWithFlag } from '@/components/ServicePicker';
 import { Badge, Button, Card, Field, Input, Spinner, Tabs } from '@/components/ui';
-import { useLiveData } from '@/lib/hooks';
+import { primeSnapshot, useLiveData } from '@/lib/hooks';
 import { FreshNotice } from '@/components/FreshNotice';
 import { apiGet, apiPost } from '@/lib/api';
 import { addMyTicket, deviceId, getVisibleTickets, type MyTicket } from '@/lib/myTickets';
 import { ApiError } from '@/lib/api';
 import { WelcomeAudio } from '@/components/WelcomeAudio';
+import { SubmitProgress, type SubmitPhase } from '@/components/SubmitProgress';
+import { DayIndicator, LiveStatusBadge, ShopStatus, liveIcon } from '@/components/LiveStatus';
 import { SalonGames, type PublicGame } from '@/components/customer/Fun';
 import { CoinsPill } from '@/components/customer/Store';
 import { fmtTime } from '@/lib/time';
@@ -59,6 +61,9 @@ export default function SalonPage() {
 
   const [mode, setMode] = useState<'today' | 'tomorrow' | 'request'>('today');
   const [note, setNote] = useState('');
+  // silent progress while the turn / booking is sent (no sound)
+  const [phase, setPhase] = useState<SubmitPhase>('idle');
+  const [submitErr, setSubmitErr] = useState<string | null>(null);
   // game prizes saved on this phone: 1 → applied automatically, 2+ → the customer picks one
   const [prizes, setPrizes] = useState<{ id: string; label: string; game: string }[]>([]);
   const [rewardId, setRewardId] = useState<string | null>(null);
@@ -131,8 +136,10 @@ export default function SalonPage() {
     if (!serviceIds.length && !offerId) return toast(t('pickSomething'), 'err');
     if (mode === 'tomorrow' && !slotAt) return;
     setBusy(true);
+    setPhase('sending');
+    setSubmitErr(null);
     try {
-      const r = await apiPost<{ code: string; requested?: boolean }>('/api/public/tickets', {
+      const r = await apiPost<{ code: string; requested?: boolean; view?: unknown }>('/api/public/tickets', {
         request: mode === 'request',
         rewardId: prizes.length ? rewardId ?? prizes[0].id : undefined,
         note: mode === 'request' ? note.trim() : undefined,
@@ -147,17 +154,26 @@ export default function SalonPage() {
       localStorage.setItem('alami-client-name', name.trim());
       if (phone.trim()) localStorage.setItem('alami-client-phone', phone.trim());
       addMyTicket({ code: r.code, slug, active: true });
-      // ?new=1 → the ticket view shows the number + "add to calendar" 5-s countdown
+      // the answer already carries the whole ticket screen → it opens instantly from this
+      // copy, with no second request (refreshes later follow the normal rules)
+      if (r.view) primeSnapshot(`ticket-${r.code}`, r.view);
+      // a short moment on 100 % so the customer sees it worked, then the ticket
+      setPhase('done');
+      await new Promise((ok) => setTimeout(ok, 450));
+      // ?new=1 → the ticket view shows the number + "add to calendar" countdown
       router.replace(`/ticket/${r.code}${r.requested ? '' : '?new=1'}`);
     } catch (e) {
       // This device already holds an active ticket → go back to it.
       if (e instanceof ApiError && e.code === 'ALREADY_HAVE_TICKET' && /^[A-Z0-9]{6,12}$/.test(e.message)) {
         addMyTicket({ code: e.message, slug, active: true });
         toast(t('alreadyHaveTicket'), 'info');
+        setPhase('done');
         router.replace(`/ticket/${e.message}`);
         return;
       }
-      toast(errText(e), 'err');
+      // stay on the form: the progress panel explains and offers «عاود جرب»
+      setSubmitErr(errText(e));
+      setPhase('error');
       live.reload();
     } finally {
       setBusy(false);
@@ -199,9 +215,14 @@ export default function SalonPage() {
                     )}
                   </div>
                 )}
-                <div className="mt-1 text-sm font-semibold">
-                  <Ico name="history" /> {t('openHours', { o: data.branch.open_time.slice(0, 5), c: data.branch.close_time.slice(0, 5) })}
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-sm font-semibold">
+                  <span>
+                    <Ico name="history" /> {t('openHours', { o: data.branch.open_time.slice(0, 5), c: data.branch.close_time.slice(0, 5) })}
+                  </span>
+                  {data.barbers[0] && <ShopStatus openAt={data.barbers[0].openAt} closeAt={data.barbers[0].closeAt} />}
                 </div>
+                {/* the day changes at 00:00: today / tomorrow at a glance */}
+                <DayIndicator className="mt-2" />
               </div>
               
             </Card>
@@ -249,7 +270,7 @@ export default function SalonPage() {
             )}
 
             {/* Mode */}
-            {(data.branch.next_day_booking_enabled || mode === 'request') && (
+            {data.branch.next_day_booking_enabled && (
               <Tabs
                 value={mode}
                 onChange={(m) => {
@@ -259,19 +280,8 @@ export default function SalonPage() {
                 tabs={[
                   { id: 'today', label: <><Ico name="scissors" /> {t('takeTicket')}</> },
                   ...(data.branch.next_day_booking_enabled ? [{ id: 'tomorrow' as const, label: <><Ico name="calendar" /> {t('bookTomorrow')}</> }] : []),
-                  ...((!data.openNow || mode === 'request') && data.requestBarbers?.length ? [{ id: 'request' as const, label: <><Ico name="ticket" /> {t('sendRequest')}</> }] : []),
                 ]}
               />
-            )}
-            {/* After hours: no hard block – send a request the barber / owner approves */}
-            {!data.branch.next_day_booking_enabled && !data.openNow && !!data.requestBarbers?.length && mode !== 'request' && (
-              <Card className="anim-in flex flex-wrap items-center gap-3 border-2 border-violet-500/50">
-                <Icon3D name="ticket" tone="violet" size="sm" />
-                <p className="min-w-0 flex-1 text-sm font-bold">{t('afterHoursHint')}</p>
-                <Button size="sm" onClick={() => (setMode('request'), setBarberId(null))}>
-                  <Ico name="ticket" /> {t('sendRequest')}
-                </Button>
-              </Card>
             )}
 
             {/* Barbers */}
@@ -438,6 +448,13 @@ export default function SalonPage() {
                   )}
                   {mode === 'today' && selected && !busy && <span className="num text-sm opacity-80">(~{fmtTime(selected.nextFreeAt)})</span>}
                 </Button>
+                <SubmitProgress
+                  phase={phase}
+                  error={submitErr}
+                  booking={mode === 'tomorrow'}
+                  onRetry={() => void submit()}
+                  onBack={() => (setPhase('idle'), setSubmitErr(null))}
+                />
                 </fieldset>
               </Card>
             )}
@@ -445,12 +462,19 @@ export default function SalonPage() {
             {mode === 'today' && selected && !selected.acceptingToday && (
               <Card className="space-y-3 text-center">
                 <div className="font-bold text-red-600 dark:text-red-400">{selected.available ? t('fullToday') : t('barberUnavailable')}</div>
-                {/* never a dead end: ask the barber instead */}
-                {(data.requestBarbers ?? []).some((b) => b.id === selected.id) && (
-                  <Button variant="soft" onClick={() => setMode('request')}>
-                    <Ico name="ticket" /> {t('sendRequest')}
-                  </Button>
-                )}
+                {/* never a dead end: book tomorrow, or call the salon */}
+                <div className="flex flex-wrap justify-center gap-2">
+                  {data.branch.next_day_booking_enabled && (
+                    <Button variant="soft" onClick={() => (setMode('tomorrow'), setBarberId(null))}>
+                      <Ico name="calendar" /> {t('bookTomorrow')}
+                    </Button>
+                  )}
+                  {data.branch.phone && (
+                    <a href={`tel:${data.branch.phone}`} className="btn3d btn3d-soft inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold">
+                      <Ico name="phone" /> {t('callSalon')}
+                    </a>
+                  )}
+                </div>
               </Card>
             )}
           </>
@@ -462,14 +486,9 @@ export default function SalonPage() {
 
 function BarberCard({ b, selected, onSelect }: { b: PublicBarberDay; selected: boolean; onSelect: () => void }) {
   const { t } = usePrefs();
-  const status =
-    b.chair_status === 'on_break' ? (
-      <Badge tone="amber"><Ico name="coffee" /> {t('chairOnBreak')}</Badge>
-    ) : b.chair_status === 'closed' ? (
-      <Badge tone="red">{t('chairClosed')}</Badge>
-    ) : (
-      <Badge tone="green">{t('chairAvailable')}</Badge>
-    );
+  // status computed live from hours + rest times (open / break / closed), not a manual flag
+  const status = <LiveStatusBadge b={b} />;
+  const look = liveIcon(b);
   return (
     <button
       onClick={onSelect}
@@ -480,7 +499,7 @@ function BarberCard({ b, selected, onSelect }: { b: PublicBarberDay; selected: b
       )}
     >
       <div className="flex items-center gap-2">
-        <Icon3D name={b.chair_status === 'on_break' ? 'coffee' : b.chair_status === 'closed' ? 'lock' : 'chair'} tone={b.chair_status === 'on_break' ? 'amber' : b.chair_status === 'closed' ? 'red' : 'green'} />
+        <Icon3D name={look.icon} tone={look.tone} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-lg font-black">{b.display_name}</div>
           <div className="text-xs text-zinc-500">{t('chair', { n: b.chair_number })}</div>

@@ -17,7 +17,8 @@ import { NotifyPrompt } from '@/components/Notifications';
 import type { PushRole } from '@/lib/push';
 import { apiPost } from '@/lib/api';
 import { addMyTicket, removeMyTicket, setTicketActive } from '@/lib/myTickets';
-import { fmtTime } from '@/lib/time';
+import { businessDate, dowOf, fmtTime } from '@/lib/time';
+import { dayNames } from '@/config/i18n';
 import { cx, money } from '@/lib/format';
 import type { PublicBarberDay, ServiceBubble, TicketStatus } from '@/lib/types';
 import type { I18nKey } from '@/config/i18n';
@@ -284,6 +285,13 @@ export default function TicketPage() {
                     {d.ticket.service_date} · ~{fmtTime(d.ticket.requested_slot_at)}
                   </span>
                 </div>
+                {/* the day changes at 00:00: say clearly whether this is today or tomorrow */}
+                <p className="rounded-xl bg-violet-500/10 p-2 text-sm font-black text-violet-700 dark:text-violet-300">
+                  <Ico name="calendar" />{' '}
+                  {d.ticket.service_date > businessDate()
+                    ? t('bookingIsTomorrow', { d: `${dayNames(lang)[dowOf(d.ticket.service_date)]} ${d.ticket.service_date.slice(8, 10)}/${d.ticket.service_date.slice(5, 7)}` })
+                    : t('bookingIsToday', { d: `${dayNames(lang)[dowOf(d.ticket.service_date)]} ${d.ticket.service_date.slice(8, 10)}/${d.ticket.service_date.slice(5, 7)}` })}
+                </p>
                 <p className="text-sm text-amber-700 dark:text-amber-300"><Ico name="warning" /> {t('bookingShiftNotice')}</p>
               </Card>
             )}

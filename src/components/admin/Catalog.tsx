@@ -134,7 +134,7 @@ export function CatalogPanel({ data, act }: { data: AdminData; act: Act }) {
 }
 
 function ServiceModal({ value, onClose, act }: { value: Partial<ServiceBubble>; onClose: () => void; act: Act }) {
-  const { t } = usePrefs();
+  const { t, ask } = usePrefs();
   const [f, setF] = useState(value);
   const set = (k: string, v: unknown) => setF((x) => ({ ...x, [k]: v }));
   return (
@@ -163,9 +163,23 @@ function ServiceModal({ value, onClose, act }: { value: Partial<ServiceBubble>; 
           </Field>
         </div>
         <Toggle checked={f.is_active !== false} onChange={(v) => set('is_active', v)} label={t('active')} />
-        <Button className="w-full" onClick={() => act({ type: 'upsert_service', ...f }).then(onClose).catch(() => null)}>
-          {t('save')}
-        </Button>
+        <div className="flex gap-2">
+          <Button className="flex-1" onClick={() => act({ type: 'upsert_service', ...f }).then(onClose).catch(() => null)}>
+            {t('save')}
+          </Button>
+          {f.id && (
+            <Button
+              variant="danger"
+              title={t('delete')}
+              onClick={async () =>
+                (await ask({ message: `${f.name_darja ?? ''} — ${t('confirmDeleteService')}`, danger: true, confirmLabel: t('delete') })) &&
+                act({ type: 'delete_service', id: f.id }).then(onClose).catch(() => null)
+              }
+            >
+              <Ico name="trash" /> {t('delete')}
+            </Button>
+          )}
+        </div>
       </div>
     </Modal>
   );

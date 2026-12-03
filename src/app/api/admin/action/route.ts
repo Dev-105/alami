@@ -219,7 +219,42 @@ export const POST = handler(async (req: Request) => {
       return ok({ ok: true });
     }
     case 'delete_service': {
-      must(await db().from('service_bubbles').update({ is_active: false }).eq('id', id!).select('id'));
+      // really removed: first taken out of every offer that included it, then deleted
+      const offs = must(await db().from('special_offers').select('id,included_service_ids').contains('included_service_ids', [id!])) as {
+        id: string;
+        included_service_ids: string[];
+      }[];
+      for (const o of offs) await db().from('special_offers').update({ included_service_ids: o.included_service_ids.filter((x) => x !== id) }).eq('id', o.id);
+      const del = await db().from('service_bubbles').delete().eq('id', id!).select('id');
+      if (del.error) must(await db().from('service_bubbles').update({ is_active: false }).eq('id', id!).select('id')); // fallback: hide it
+      return ok({ ok: true });
+    }
+    case 'settle_credit': {
+      // owner marks any barber's credit ("نوار") as paid
+      const rows = must(
+        await db()
+          .from('transactions')
+          .update({ credit_settled_at: new Date().toISOString(), credit_settled_by: 'owner' })
+          .eq('id', str(body.txId, 64))
+          .eq('is_credit', true)
+          .is('credit_settled_at', null)
+          .select('id'),
+      ) as { id: string }[];
+      if (!rows.length) throw new HttpError(404, 'NOT_FOUND');
+      return ok({ ok: true });
+    }
+    case 'product_move': {
+      const kind = body.kind === 'purchase' ? 'purchase' : 'sale';
+      const amount = Math.round(numv(body.amount) * 100) / 100;
+      const row = { branch_id: str(body.branchId, 64), barber_id: null, kind, product_name: str(body.name, 80), amount, note: str(body.note, 200) || null, created_by: 'owner' };
+      if (!row.branch_id || !row.product_name || !(amount > 0)) throw new HttpError(400, 'BAD_REQUEST');
+      const r = await db().from('product_moves').insert(row).select('id');
+      if (r.error && /product_moves/.test(r.error.message)) throw new HttpError(503, 'MIGRATION_013_REQUIRED');
+      must(r);
+      return ok({ ok: true });
+    }
+    case 'delete_product_move': {
+      must(await db().from('product_moves').delete().eq('id', id!).select('id'));
       return ok({ ok: true });
     }
     case 'upsert_offer': {

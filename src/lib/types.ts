@@ -191,6 +191,9 @@ export interface Transaction {
   description: string | null;
   expected_price: number;
   final_price: number;
+  /** migration 013: credit ("نوار") – not collected until settled */
+  is_credit?: boolean;
+  credit_settled_at?: string | null;
   commission_rate: number;
   commission_amount: number;
   shop_share_amount: number;

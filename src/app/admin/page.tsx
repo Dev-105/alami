@@ -22,7 +22,6 @@ import { Icon3D } from '@/components/Icon';
 import { NotifyPrompt } from '@/components/Notifications';
 import { PendingExports } from '@/components/admin/PendingExports';
 import { WorkModeButton } from '@/components/admin/WorkMode';
-import { RequestsAdmin } from '@/components/admin/Loyalty';
 import { DeviceLockGate } from '@/components/DeviceLock';
 import { useStaffSounds } from '@/lib/sounds';
 import type { PushRole } from '@/lib/push';
@@ -100,8 +99,6 @@ export default function AdminDashboard() {
         <NetworkBanner variant="staff" offline={live.offline} fromCache={live.fromCache} onRetry={live.refresh} cooldownLeft={live.cooldownLeft} />
         {/* Reminder at the very top: past days whose Excel report was never downloaded */}
         {live.data && <PendingExports data={live.data} />}
-        {/* after-hours requests waiting for approval (barber or owner) */}
-        {live.data && <RequestsAdmin data={live.data} act={act} />}
         <NotifyPrompt target={OWNER_PUSH} />
         {/* Section title (navigation lives in the bottom bar) */}
         <div className="flex items-center gap-3">

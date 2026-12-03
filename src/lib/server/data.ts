@@ -179,8 +179,9 @@ export function intakeCutoff(day: BarberDay): number {
   return Math.min(day.closeAt, awayCut);
 }
 
+/** Booking for tomorrow: open at any time of the day when the salon allows it. */
 export function bookingOpen(branch: Branch): boolean {
-  return branch.next_day_booking_enabled && minutesOfDay() < timeToMin(alamiConfig.booking.deadline);
+  return branch.next_day_booking_enabled;
 }
 
 /** Approximate next-day slots for a barber. */
@@ -189,18 +190,13 @@ export function computeSlots(day: BarberDay, branch: Branch): number[] {
   const step = branch.default_slot_minutes * MIN;
   const dur = alamiConfig.timing.serviceDefaultMinutes * MIN;
   const cutoff = intakeCutoff(day);
-  const taken = new Map<number, number>();
-  for (const t of day.tickets) {
-    if (t.requested_slot_at) {
-      const k = new Date(t.requested_slot_at).getTime();
-      taken.set(k, (taken.get(k) || 0) + 1);
-    }
-  }
+  // what is already booked that day (estimated start → end of each ticket)
+  const busy = day.est.ordered.map((id) => day.est.estimates[id]).filter(Boolean);
   const slots: number[] = [];
   for (let s = day.openAt; s + dur <= day.closeAt; s += step) {
     if (s >= cutoff) break;
-    if (pushPastBlocks(s, dur, day.blocks) !== s) continue;
-    if ((taken.get(s) || 0) >= alamiConfig.booking.maxPerSlot) continue;
+    if (pushPastBlocks(s, dur, day.blocks) !== s) continue; // overlaps a rest / away time
+    if (busy.some((e) => e.startAt < s + dur && e.endAt > s)) continue; // overlaps a booking
     slots.push(s);
   }
   return slots;
@@ -433,7 +429,7 @@ export async function createTicket(input: CreateTicketInput) {
     start = input.slotAt!;
   } else {
     if (!input.byStaff && !barberVisibleOn(day)) throw new HttpError(400, 'BARBER_UNAVAILABLE');
-    if (day.dayOff) throw new HttpError(400, 'BARBER_UNAVAILABLE');
+    if (day.dayOff && !input.byStaff) throw new HttpError(400, 'BARBER_UNAVAILABLE');
     start = nextStartFor(day.est.queueEndsAt, now, day.openAt, pd.duration, day.blocks);
     if (!input.byStaff && start >= intakeCutoff(day)) throw new HttpError(400, 'QUEUE_FULL');
   }

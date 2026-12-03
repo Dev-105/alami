@@ -149,6 +149,12 @@ export const POST = handler(async (req: Request) => {
       // A game prize applied at the chair: the customer pays less (`collected`), the service is
       // recorded at full value (commission unchanged) and the gift's worth goes to expenses.
       const prize = body.prizeApplied ? (t.game_reward ?? null) : null;
+      // credit ("نوار"): the customer pays later – check the columns exist BEFORE completing
+      const credit = body.credit === true;
+      if (credit) {
+        const probe = await db().from('transactions').select('is_credit').limit(1);
+        if (probe.error) throw new HttpError(503, 'MIGRATION_013_REQUIRED');
+      }
       const pm = prizeMath(prize, pd.price);
       const finalPrice = Math.round((collected + (pm?.addBack ?? 0)) * 100) / 100;
       const txId = must(
@@ -165,6 +171,15 @@ export const POST = handler(async (req: Request) => {
         }),
       );
       await recalcBarber(barberId);
+      if (credit) {
+        must(
+          await db()
+            .from('transactions')
+            .update({ is_credit: true, credit_phone: str(body.creditPhone, 20) || t.client_phone || null })
+            .eq('id', String(txId))
+            .select('id'),
+        );
+      }
       if (prize && pm && pm.worth > 0) {
         const row = {
           branch_id: t.branch_id,
@@ -186,6 +201,39 @@ export const POST = handler(async (req: Request) => {
       await notifyQueueProgress(barberId);
       return ok({ ok: true, txId });
     }
+    // ---------------- credit ("نوار"): the barber marks HIS OWN credit as paid
+    case 'settle_credit': {
+      const barber = await getBarber(barberId);
+      const rows = must(
+        await db()
+          .from('transactions')
+          .update({ credit_settled_at: new Date().toISOString(), credit_settled_by: byOwner ? 'owner' : `barber:${barber.display_name}` })
+          .eq('id', str(body.txId, 64))
+          .eq('barber_id', barberId)
+          .eq('is_credit', true)
+          .is('credit_settled_at', null)
+          .select('id'),
+      ) as { id: string }[];
+      if (!rows.length) throw new HttpError(404, 'NOT_FOUND');
+      return ok({ ok: true });
+    }
+
+    // ---------------- products wallet: a sale adds, a stock purchase withdraws
+    case 'product_move': {
+      const barber = await getBarber(barberId);
+      const kind = body.kind === 'purchase' ? 'purchase' : 'sale';
+      const amount = Math.round(numv(body.amount) * 100) / 100;
+      const name = str(body.name, 80);
+      if (!name || !(amount > 0)) throw new HttpError(400, 'BAD_REQUEST');
+      const r = await db()
+        .from('product_moves')
+        .insert({ branch_id: barber.branch_id, barber_id: byOwner ? null : barberId, kind, product_name: name, amount, note: str(body.note, 200) || null, created_by: byOwner ? 'owner' : 'barber' })
+        .select('id');
+      if (r.error && /product_moves/.test(r.error.message)) throw new HttpError(503, 'MIGRATION_013_REQUIRED');
+      must(r);
+      return ok({ ok: true });
+    }
+
     case 'add_booking': {
       // barber books a customer for TOMORROW at a chosen time – no hours / deadline restriction
       const name = str(body.name, 60);
@@ -206,8 +254,7 @@ export const POST = handler(async (req: Request) => {
     case 'add_walkin': {
       const name = str(body.name, 60);
       if (!name) throw new HttpError(400, 'BAD_REQUEST');
-      const day = await myDay(barberId);
-      assertCanServe(day, day.branch, 'walkin');
+      // the barber can always add a customer by hand (before opening, after closing, any state)
       const { ticket, beyondCutoff } = await createTicket({
         barberId,
         name,

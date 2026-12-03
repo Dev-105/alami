@@ -39,6 +39,9 @@ restart identity cascade;
 -- Coins, games and the points store (migration 009) – skipped when not installed
 do $$
 begin
+  if to_regclass('public.product_moves') is not null then
+    truncate table public.product_moves restart identity cascade;
+  end if;
   if to_regclass('public.customer_rewards') is not null then
     truncate table public.customer_rewards restart identity cascade;
   end if;

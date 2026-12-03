@@ -9,6 +9,7 @@
 --    · monthly archives (annual totals)
 --    · games, plays, saved prizes
 --    · points store: products + redemptions, customers + coins
+--    · products wallet (product sales / purchases), credits (نوار) with the services
 --    · customer push alerts, anti-abuse logs, Excel export history
 --
 --  KEEPS: salons, barbers (name, chair, PIN, %, QR login), their rest times
@@ -27,8 +28,8 @@ declare
     -- games, prizes, points store, customers / coins (migrations 009–012)
     'customer_rewards', 'game_plays', 'games',
     'store_redemptions', 'store_products', 'coin_ledger', 'customers',
-    -- money
-    'transaction_price_logs', 'wallet_adjustments', 'transactions',
+    -- money (incl. the products wallet)
+    'product_moves', 'transaction_price_logs', 'wallet_adjustments', 'transactions',
     'shop_expenses', 'barber_bonus_pools', 'monthly_archive_summaries',
     -- queue
     'queue_tickets',

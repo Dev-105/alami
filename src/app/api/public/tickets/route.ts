@@ -2,6 +2,7 @@ import { handler, HttpError, numv, ok, str } from '@/lib/server/http';
 import { createTicket, getBarber, today } from '@/lib/server/data';
 import { messages, notify } from '@/lib/server/push';
 import { assertNotBlocked, clientNet, recordAction } from '@/lib/server/abuse';
+import { ticketView } from '@/lib/server/ticketView';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,7 @@ export const POST = handler(async (req: Request) => {
     offerId: str(body.offerId, 64) || null,
     slotAt: slotAt && Number.isFinite(slotAt) ? slotAt : null,
     deviceId: devId,
-    request: body.request === true,
+    request: false, // customer requests were removed: the barber adds customers himself
     requestNote: str(body.note, 200) || undefined,
     rewardId: /^[0-9a-f-]{36}$/i.test(str(body.rewardId, 40)) ? str(body.rewardId, 40) : undefined,
   });
@@ -36,5 +37,7 @@ export const POST = handler(async (req: Request) => {
   } else {
     await notify({ barberId: ticket.barber_id }, messages.newClient(ticket.client_name, ticket.queue_number, ticket.is_booking), `new:${ticket.id}`);
   }
-  return ok({ code: ticket.ticket_code, requested: ticket.status === 'requested' }, 201);
+  // the ticket screen's full data comes with the answer → it opens instantly, no second request
+  const view = await ticketView(ticket).catch(() => null);
+  return ok({ code: ticket.ticket_code, requested: ticket.status === 'requested', view }, 201);
 });

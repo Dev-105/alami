@@ -26,8 +26,10 @@ import { playSound, soundForMovement, useStaffSounds } from '@/lib/sounds';
 import type { PushRole } from '@/lib/push';
 import { exitWorkMode, forgetBarber } from '@/lib/workMode';
 import { RedeemCodeEntry } from '@/components/customer/Store';
-import { RequestsCard, RewardBadge, TomorrowCard, WhatsAppButton, type TomorrowData } from '@/components/barber/Extras';
+import { RewardBadge, TomorrowCard, WhatsAppButton, type TomorrowData } from '@/components/barber/Extras';
 import { prizeMath } from '@/lib/prize';
+import { DayIndicator, LiveStatusBadge } from '@/components/LiveStatus';
+import { CreditsCard, ProductsWallet, type CreditItem, type ProductMoveItem } from '@/components/Money';
 
 const BARBER_PUSH: PushRole = { role: 'barber' };
 const HIDE_BALANCE_KEY = 'alami-hide-balance';
@@ -74,6 +76,9 @@ interface MeData {
   transactions: BarberTx[];
   expenses: ShopExpense[];
   ledger: LedgerRow[];
+  /** migration 013 */
+  credits?: CreditItem[];
+  products?: { balance: number; moves: ProductMoveItem[] } | null;
   serveBlock: { call: string | null; walkin: string | null };
   graceOptions?: number[];
   headId: string | null;
@@ -349,6 +354,9 @@ export default function BarberDashboard() {
               <div className="text-xs text-zinc-500">
                 {d.branch.name} · {t('chair', { n: b.chair_number })}
               </div>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <LiveStatusBadge b={d.day} />
+              </div>
             </div>
             <RefreshButton onClick={live.refresh} left={live.cooldownLeft} small />
           </div>
@@ -389,31 +397,12 @@ export default function BarberDashboard() {
           </div>
         )}
 
-        {/* Pending requests: always visible (any tab) with a count, never mixed into the queue */}
-        {(d.requests?.length ?? 0) > 0 && (
-          <button
-            onClick={() => {
-              setTab('queue');
-              setTimeout(() => document.getElementById('requests')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
-            }}
-            className="anim-in btn3d flex w-full items-center gap-3 rounded-2xl border-2 border-violet-500/60 bg-violet-600 p-3 text-start text-white"
-          >
-            <Icon3D name="ticket" tone="violet" size="sm" />
-            <span className="flex-1 font-black">{t('requestsPendingBanner', { n: d.requests!.length })}</span>
-            <span className="num flex h-8 min-w-8 items-center justify-center rounded-full bg-white px-2 text-sm font-black text-violet-700">{d.requests!.length}</span>
-          </button>
-        )}
+        <DayIndicator />
 
         {/* ------------------------------------------------------------ QUEUE */}
         {tab === 'queue' && (
           <>
-            <RequestsCard
-              requests={d.requests ?? []}
-              services={d.services}
-              offers={d.offers}
-              onApprove={(id) => tryAct({ type: 'approve_request', ticketId: id }, { okMsg: t('requestApproved') })}
-              onReject={async (id) => (await ask({ message: t('rejectConfirm'), danger: true, confirmLabel: t('reject') })) && tryAct({ type: 'reject_request', ticketId: id })}
-            />
+
             <Card className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="flex flex-1 items-center gap-2 text-lg font-extrabold">
@@ -583,6 +572,10 @@ export default function BarberDashboard() {
         {/* ------------------------------------------------------------ WALLET */}
         {tab === 'wallet' && (
           <>
+            {/* credits ("نوار"): services done, not paid yet – not cash until settled */}
+            {d.credits && d.credits.length > 0 && (
+              <CreditsCard rows={d.credits} onSettle={(id) => tryAct({ type: 'settle_credit', txId: id }, { okMsg: t('creditSettledOk') })} />
+            )}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               <Stat
                 label={negative ? `${t('balance')} (${t('negativeBalance')})` : t('balance')}
@@ -750,6 +743,10 @@ export default function BarberDashboard() {
             </ul>
           </Card>
         )}
+        {/* products wallet: sold products add, stock purchases withdraw (apart from expenses) */}
+        {tab === 'expenses' && d.products && (
+          <ProductsWallet balance={d.products.balance} moves={d.products.moves} onMove={(body) => act({ type: 'product_move', ...body }, { okMsg: t('done') })} />
+        )}
 
         {/* ------------------------------------------------------------ MY QR (owner scans it) */}
         {tab === 'qr' && <LedgerQr code={b.barber_qr_code} name={b.display_name} />}
@@ -771,7 +768,7 @@ export default function BarberDashboard() {
 
       {/* Bottom navigation – separate views (shared with the owner dashboard) */}
       <BottomNav
-        items={TABS.map((x) => ({ ...x, label: t(x.label), badge: x.id === 'queue' ? d.day.waitingCount + (d.requests?.length ?? 0) : undefined }))}
+        items={TABS.map((x) => ({ ...x, label: t(x.label), badge: x.id === 'queue' ? d.day.waitingCount : undefined }))}
         value={tab}
         onChange={setTab}
       />
@@ -1048,6 +1045,9 @@ function CompleteModal({
   const pm = applyPrize ? prizeMath(prize, expected) : null;
   const [finalPrice, setFinalPrice] = useState(String(prizeMath(prize, Number(ticket.expected_price))?.collect ?? ticket.expected_price));
   const [reason, setReason] = useState('');
+  // paid now, or credit ("نوار") the customer pays later
+  const [credit, setCredit] = useState(false);
+  const [creditPhone, setCreditPhone] = useState(ticket.client_phone ?? '');
   const [busy, setBusy] = useState(false);
   const fp = Number(finalPrice);
   // compared with what is due after the prize (the prize itself is not a discount)
@@ -1109,8 +1109,25 @@ function CompleteModal({
             </Field>
           </>
         )}
+        {/* how is it paid: now, or credit ("نوار") */}
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => setCredit(false)} className={cx('btn3d rounded-2xl py-3 text-sm font-black', !credit ? 'btn3d-success' : 'btn3d-soft')}>
+            <Ico name="cash" /> {t('paidNow')}
+          </button>
+          <button type="button" onClick={() => setCredit(true)} className={cx('btn3d rounded-2xl py-3 text-sm font-black', credit ? 'btn3d-danger' : 'btn3d-soft')}>
+            <Ico name="ledger" /> {t('payCredit')}
+          </button>
+        </div>
+        {credit && (
+          <div className="credit-row space-y-2 rounded-2xl p-3">
+            <p className="text-xs font-bold">{t('creditNote')}</p>
+            <Field label={`${t('phone')} (${t('optional')})`}>
+              <Input value={creditPhone} onChange={(e) => setCreditPhone(e.target.value)} inputMode="tel" maxLength={20} dir="ltr" />
+            </Field>
+          </div>
+        )}
         <Button
-          variant="success"
+          variant={credit ? 'danger' : 'success'}
           size="lg"
           className="w-full"
           disabled={busy || !(fp >= 0) || finalPrice === '' || (decrease && !reason.trim())}
@@ -1122,6 +1139,8 @@ function CompleteModal({
               finalPrice: fp,
               reason: reason || (pm ? `${t('winner')}: ${prize!.label}` : ''),
               prizeApplied: !!pm,
+              credit,
+              creditPhone: credit ? creditPhone.trim() : undefined,
             }).then(
               () => true,
               () => false,
@@ -1130,7 +1149,7 @@ function CompleteModal({
             return ok;
           }}
         >
-          <Ico name="check" /> {t('complete')} · {money(fp || 0)}
+          <Ico name={credit ? 'ledger' : 'check'} /> {credit ? t('completeCredit') : t('complete')} · {money(fp || 0)}
         </Button>
       </div>
     </Modal>

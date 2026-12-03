@@ -28,6 +28,7 @@ exception when others then
 end $$;
 
 -- 2. Tables (children first; cascade also drops indexes, policies, triggers, FKs)
+drop table if exists public.product_moves             cascade;
 drop table if exists public.customer_rewards          cascade;
 drop table if exists public.store_redemptions         cascade;
 drop table if exists public.store_products            cascade;
@@ -83,7 +84,7 @@ select
                        'shop_expenses','wallet_adjustments','monthly_archive_summaries',
                        'barber_bonus_rules','barber_bonus_pools','push_subscriptions',
                        'notification_log','client_action_log','client_blocks','daily_exports',
-                       'customers','coin_ledger','games','game_plays','store_products','store_redemptions','customer_rewards')) as alami_tables_left,
+                       'customers','coin_ledger','games','game_plays','store_products','store_redemptions','customer_rewards','product_moves')) as alami_tables_left,
   (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public'
        and p.proname in ('alami_today','verify_barber_pin','set_barber_pin','_bonus_pool_for',

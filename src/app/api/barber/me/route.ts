@@ -18,7 +18,7 @@ export const GET = handler(async () => {
   const barber = await getBarber(id);
   const branch = await getBranch(barber.branch_id);
   const date = today();
-  const [day, tmr, reqs, catalog, txs, expenses, ledger] = await Promise.all([
+  const [day, tmr, reqs, catalog, txs, expenses, ledger, credits, moves] = await Promise.all([
     loadBarberDay(barber, branch, date),
     loadBarberDay(barber, branch, tomorrow()),
     db().from('queue_tickets').select('*').eq('barber_id', id).eq('status', 'requested').gte('service_date', date).order('created_at'),
@@ -26,6 +26,10 @@ export const GET = handler(async () => {
     db().from('transactions').select('*').eq('barber_id', id).eq('business_date', date).order('created_at', { ascending: false }),
     db().from('shop_expenses').select('*').eq('branch_id', branch.id).eq('expense_date', date).order('created_at', { ascending: false }),
     db().from('wallet_adjustments').select('*').eq('barber_id', id).order('created_at', { ascending: false }).limit(60),
+    // credits ("نوار") of this barber not paid yet (migration 013)
+    db().from('transactions').select('id,client_name,credit_phone,final_price,description,business_date,created_at').eq('barber_id', id).eq('is_credit', true).is('credit_settled_at', null).order('created_at', { ascending: false }),
+    // products wallet of the salon (migration 013)
+    db().from('product_moves').select('id,kind,product_name,amount,created_by,barber_id,created_at').eq('branch_id', barber.branch_id).order('created_at', { ascending: false }).limit(500),
   ]);
   const pub = toPublicDay(day);
   const names = Object.fromEntries(day.tickets.map((t) => [t.id, t.client_name]));
@@ -94,6 +98,13 @@ export const GET = handler(async () => {
     ),
     // After-hours requests waiting for this barber's approval
     requests: reqs.error ? [] : reqs.data,
+    credits: credits.error ? [] : credits.data,
+    products: moves.error
+      ? null
+      : {
+          balance: Math.round((moves.data as { kind: string; amount: number }[]).reduce((a, m) => a + (m.kind === 'sale' ? 1 : -1) * Number(m.amount), 0) * 100) / 100,
+          moves: (moves.data as unknown[]).slice(0, 30),
+        },
     // Tomorrow's customers in order with estimated times (bookings + approved requests)
     tomorrow: {
       date: tmr.date,
