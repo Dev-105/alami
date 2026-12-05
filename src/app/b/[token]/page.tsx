@@ -9,6 +9,7 @@ import { Icon3D } from '@/components/Icon';
 import { BARBER_TOKEN_KEY } from '@/components/ClientLock';
 import { apiPost } from '@/lib/api';
 import { clearSnapshots } from '@/lib/offline';
+import { markStaffDevice } from '@/lib/staffAccess';
 import { touch } from '@/lib/deviceLock';
 
 /**
@@ -27,6 +28,7 @@ export default function QrLogin() {
         localStorage.setItem(BARBER_TOKEN_KEY, token);
         clearSnapshots(); // fresh data for the barber who just logged in
         touch('barber');
+        markStaffDevice('barber');
         router.replace('/barber');
       })
       .catch(() => {

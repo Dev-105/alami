@@ -7,6 +7,7 @@ import { Button, Card, Field, Input, Select, Spinner } from '@/components/ui';
 import { apiGet, apiPost } from '@/lib/api';
 import { clearSnapshots } from '@/lib/offline';
 import { touch } from '@/lib/deviceLock';
+import { markStaffDevice } from '@/lib/staffAccess';
 import { Icon3D } from '@/components/Icon';
 
 interface Opt {
@@ -46,6 +47,7 @@ export default function BarberLogin() {
       localStorage.setItem('alami-last-barber', barberId);
       clearSnapshots(); // never show another barber's cached data
       touch('barber'); // fresh login = verified now (no lock loop after the PIN fallback)
+      markStaffDevice('barber'); // home screen keeps a way back to the barber space
       router.replace('/barber');
     } catch (err) {
       toast(errText(err), 'err');

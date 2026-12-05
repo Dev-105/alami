@@ -10,6 +10,7 @@ import { getVisibleTickets, type MyTicket } from '@/lib/myTickets';
 import { alamiConfig } from '@/config/alami.config';
 import { Ico, Icon3D } from '@/components/Icon';
 import { SetupNotice } from '@/components/SetupNotice';
+import { staffDeviceRoles, type StaffRole } from '@/lib/staffAccess';
 
 interface BranchLite {
   id: string;
@@ -27,6 +28,9 @@ export default function Home() {
   const live = useLiveData<{ branches: BranchLite[] }>('/api/public/branches', { snapshotKey: 'branches', manualOnly: true });
   const [mine, setMine] = useState<MyTicket[]>([]);
   useEffect(() => setMine(getVisibleTickets()), []);
+  // barber / owner buttons only on a device where that space was already used (customers never see them)
+  const [staff, setStaff] = useState<StaffRole[]>([]);
+  useEffect(() => setStaff(staffDeviceRoles()), []);
 
   return (
     <>
@@ -80,7 +84,27 @@ export default function Home() {
           {live.data && !live.data.branches.length && <p className="text-zinc-500">{t('noSalons')}</p>}
         </div>
 
-        {/* no barber / owner buttons here: staff open /barber or /admin directly (their own QR / link) */}
+        {/* no barber / owner buttons for customers – only a way back on a device already used by staff
+            (also after logging out); the spaces themselves still ask for the PIN / password */}
+        {staff.length > 0 && (
+          <>
+            <h2 className="mb-3 mt-10 text-sm font-bold uppercase tracking-wide text-zinc-500">{t('staffReturn')}</h2>
+            <div className="grid grid-cols-2 gap-3">
+              {staff.includes('barber') && (
+                <Link href="/barber" className="card flex flex-col items-center gap-2 text-center font-bold hover:border-brand-500">
+                  <Icon3D name="scissors" tone="sky" />
+                  {t('barberSpace')}
+                </Link>
+              )}
+              {staff.includes('owner') && (
+                <Link href="/admin" className="card flex flex-col items-center gap-2 text-center font-bold hover:border-brand-500">
+                  <Icon3D name="owner" tone="violet" />
+                  {t('ownerSpace')}
+                </Link>
+              )}
+            </div>
+          </>
+        )}
       </main>
     </>
   );

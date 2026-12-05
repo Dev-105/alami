@@ -29,6 +29,7 @@ import { RedeemCodeEntry } from '@/components/customer/Store';
 import { RewardBadge, TomorrowCard, WhatsAppButton, type TomorrowData } from '@/components/barber/Extras';
 import { prizeMath } from '@/lib/prize';
 import { DayIndicator, LiveStatusBadge } from '@/components/LiveStatus';
+import { markStaffDevice } from '@/lib/staffAccess';
 import { CreditsCard, ProductsWallet, type CreditItem, type ProductMoveItem } from '@/components/Money';
 
 const BARBER_PUSH: PushRole = { role: 'barber' };
@@ -138,6 +139,9 @@ export default function BarberDashboard() {
     cooldownSec: alamiConfig.timing.ownerLockSeconds, // staff: 20 s lock
     manualOnly: true, // the barber taps refresh any time (alerts arrive by push)…
   });
+  useEffect(() => {
+    if (live.data) markStaffDevice('barber'); // signed in on this device → home keeps a way back
+  }, [live.data]);
   const d = live.data;
   const now = useNow(15_000);
   const [tab, setTab] = useHashTab<Tab>(TAB_IDS, 'queue');

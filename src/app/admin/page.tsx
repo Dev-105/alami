@@ -24,6 +24,7 @@ import { PendingExports } from '@/components/admin/PendingExports';
 import { WorkModeButton } from '@/components/admin/WorkMode';
 import { DeviceLockGate } from '@/components/DeviceLock';
 import { useStaffSounds } from '@/lib/sounds';
+import { markStaffDevice } from '@/lib/staffAccess';
 import type { PushRole } from '@/lib/push';
 
 const OWNER_PUSH: PushRole = { role: 'owner' };
@@ -38,6 +39,9 @@ export default function AdminDashboard() {
     cooldownSec: alamiConfig.timing.ownerLockSeconds,
     manualOnly: true, // no background / automatic fetching: owner taps refresh after the 20 s lock
   });
+  useEffect(() => {
+    if (live.data) markStaffDevice('owner'); // signed in on this device → home keeps a way back
+  }, [live.data]);
   const inflight = useRef(new Set<string>());
   useStaffSounds(); // owner = staff: preload + cache transaction sounds
   const [tab, setTab] = useHashTab<Tab>(TAB_IDS, 'overview');

@@ -47,9 +47,11 @@ export function Overview({ data }: { data: AdminData }) {
 
   // Stats: cached per (period, branch). Within the 20 s lock a visit/reload shows the
   // cache and makes no request; no background polling, no "updating" indicator.
-  // merged expenses: ONE request for all salons; the chosen salon's revenue is filtered here
+  // merged expenses («دمج المصاريف»): every barber of every salon is ONE project – all revenue
+  // together, all expenses deducted from it, one net profit. No per-salon split while merged.
   const merged = data.settings?.merge_expenses === true;
   const qBranch = merged ? '' : branchId;
+  const bId = qBranch;
   const live = useLiveData<ReportData>(`/api/admin/report?from=${from}&to=${to}${qBranch ? `&branchId=${qBranch}` : ''}`, {
     snapshotKey: `admin-report:${from}:${to}:${qBranch || 'all'}`,
     cooldownSec: alamiConfig.timing.ownerLockSeconds,
@@ -66,10 +68,8 @@ export function Overview({ data }: { data: AdminData }) {
   const stats = useMemo(() => {
     if (!report) return null;
     const allTx = report.transactions;
-    const txs = merged && branchId ? allTx.filter((x) => x.branch_id === branchId) : allTx;
+    const txs = allTx; // the report is already scoped (one salon, or everything when merged)
     let tot: Totals = totals(txs, report.expenses);
-    // merged: one net profit for all salons together (all revenue − all expenses)
-    if (merged && branchId) tot = { ...tot, net: totals(allTx, report.expenses).net };
     // Yearly: add archived months (their detailed rows were cleared)
     if (period === 'yearly') tot = addTotals(tot, archiveTotals(report.archives.filter((a) => a.year === Number(data.today.slice(0, 4)))));
     const perBarber = Object.entries(groupBy(txs, (x) => x.barber_id)).map(([id, rows]) => ({ id, ...totals(rows, []) }));
@@ -92,7 +92,7 @@ export function Overview({ data }: { data: AdminData }) {
       hours.set(h, (hours.get(h) || 0) + 1);
     }
     // Axis follows operating hours: one branch → its own hours; all branches → earliest open .. latest close.
-    const scope = branchId ? data.branches.filter((b) => b.id === branchId) : data.branches.filter((b) => b.is_active);
+    const scope = bId ? data.branches.filter((b) => b.id === bId) : data.branches.filter((b) => b.is_active);
     const openMin = scope.length ? Math.min(...scope.map((b) => timeToMin(b.open_time))) : 9 * 60;
     const closeMin = scope.length ? Math.max(...scope.map((b) => timeToMin(b.close_time))) : 21 * 60;
     const firstH = Math.floor(openMin / 60);
@@ -113,7 +113,7 @@ export function Overview({ data }: { data: AdminData }) {
     // services on credit not paid yet: in revenue, but not collected cash
     const openCredit = txs.filter((x) => x.is_credit && !x.credit_settled_at).reduce((a, x) => a + Number(x.final_price), 0);
     return { tot, perBarber, series, hourly, hourRange, openCredit };
-  }, [report, period, data.today, branchId, data.branches, merged]);
+  }, [report, period, data.today, bId, data.branches]);
 
 
   return (
@@ -163,14 +163,20 @@ export function Overview({ data }: { data: AdminData }) {
             { id: 'yearly', label: t('yearly') },
           ]}
         />
-        <Select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="w-auto">
-          <option value="">{t('allBranches')}</option>
-          {data.branches.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </Select>
+        {merged ? (
+          <span className="chip bg-brand-500 px-3 py-1.5 text-xs font-black text-zinc-950">
+            <Ico name="shop" size={12} /> {t('unifiedProject')}
+          </span>
+        ) : (
+          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="w-auto">
+            <option value="">{t('allBranches')}</option>
+            {data.branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </Select>
+        )}
         <span className="num text-sm text-zinc-500">
           {from} → {to}
         </span>
@@ -185,7 +191,7 @@ export function Overview({ data }: { data: AdminData }) {
             <Stat label={t('commission')} value={money(stats.tot.commission)} />
             <Stat label={t('shopShare')} value={money(stats.tot.shopShare)} />
             <Stat label={t('expenses')} value={money(stats.tot.expenses)} tone="red" />
-            <Stat label={merged && branchId ? t('netProfitMerged') : t('netProfit')} value={money(stats.tot.net)} tone={stats.tot.net < 0 ? 'red' : 'green'} />
+            <Stat label={merged ? t('netProfitMerged') : t('netProfit')} value={money(stats.tot.net)} tone={stats.tot.net < 0 ? 'red' : 'green'} />
             <Stat label={t('bonus_short')} value={money(stats.tot.bonus)} />
             <Stat label={t('transactions')} value={stats.tot.count} />
             {stats.openCredit > 0 && <Stat label={t('creditOpenStat')} value={money(stats.openCredit)} tone="red" />}

@@ -7,6 +7,7 @@ import { Button, Card, Field, Input } from '@/components/ui';
 import { apiPost } from '@/lib/api';
 import { clearSnapshots } from '@/lib/offline';
 import { touch } from '@/lib/deviceLock';
+import { markStaffDevice } from '@/lib/staffAccess';
 import { Icon3D } from '@/components/Icon';
 
 function LoginForm() {
@@ -24,6 +25,7 @@ function LoginForm() {
       await apiPost('/api/admin/login', { password });
       clearSnapshots();
       touch('owner'); // fresh login = verified now
+      markStaffDevice('owner'); // home screen keeps a way back to the owner space
       const next = sp.get('next');
       router.replace(next && (next.startsWith('/admin') || /^\/r\/[A-Z0-9]+$/.test(next)) ? next : '/admin');
     } catch (err) {
