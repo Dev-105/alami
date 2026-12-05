@@ -29,7 +29,7 @@ export const GET = handler(async () => {
     // credits ("نوار") of this barber not paid yet (migration 013)
     db().from('transactions').select('id,client_name,credit_phone,final_price,description,business_date,created_at').eq('barber_id', id).eq('is_credit', true).is('credit_settled_at', null).order('created_at', { ascending: false }),
     // products wallet of the salon (migration 013)
-    db().from('product_moves').select('id,kind,product_name,amount,created_by,barber_id,created_at').eq('branch_id', barber.branch_id).order('created_at', { ascending: false }).limit(500),
+    db().from('product_moves').select('*').eq('branch_id', barber.branch_id).order('created_at', { ascending: false }).limit(500),
   ]);
   const pub = toPublicDay(day);
   const names = Object.fromEntries(day.tickets.map((t) => [t.id, t.client_name]));
@@ -102,7 +102,8 @@ export const GET = handler(async () => {
     products: moves.error
       ? null
       : {
-          balance: Math.round((moves.data as { kind: string; amount: number }[]).reduce((a, m) => a + (m.kind === 'sale' ? 1 : -1) * Number(m.amount), 0) * 100) / 100,
+          // removed entries (struck through) never count
+          balance: Math.round((moves.data as { kind: string; amount: number; deleted_at?: string | null }[]).filter((m) => !m.deleted_at).reduce((a, m) => a + (m.kind === 'sale' ? 1 : -1) * Number(m.amount), 0) * 100) / 100,
           moves: (moves.data as unknown[]).slice(0, 30),
         },
     // Tomorrow's customers in order with estimated times (bookings + approved requests)

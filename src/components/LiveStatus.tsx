@@ -8,8 +8,8 @@ import { addDays, businessDate, dowOf, fmtTime } from '@/lib/time';
 import { dayNames } from '@/config/i18n';
 import { cx } from '@/lib/format';
 
-const TONE: Record<LiveStatus, 'green' | 'amber' | 'red'> = { open: 'green', break: 'amber', closed: 'red' };
-const ICON: Record<LiveStatus, IconName> = { open: 'chair', break: 'coffee', closed: 'lock' };
+const TONE: Record<LiveStatus, 'green' | 'amber' | 'red'> = { open: 'green', break: 'amber', closed: 'red', done: 'red' };
+const ICON: Record<LiveStatus, IconName> = { open: 'chair', break: 'coffee', closed: 'lock', done: 'lock' };
 
 /** Live barber status (open / break / closed) from the clock + rest times; updates by itself. */
 export function useLiveStatus(b: StatusInput) {
@@ -20,7 +20,7 @@ export function useLiveStatus(b: StatusInput) {
 export function LiveStatusBadge({ b, withUntil = true }: { b: StatusInput; withUntil?: boolean }) {
   const { t } = usePrefs();
   const s = useLiveStatus(b);
-  const label = s.status === 'open' ? t('statusOpen') : s.status === 'break' ? t('statusBreak') : t('statusClosed');
+  const label = s.status === 'open' ? t('statusOpen') : s.status === 'break' ? t('statusBreak') : s.status === 'done' ? t('statusDone') : t('statusClosed');
   return (
     <Badge tone={TONE[s.status]}>
       <Ico name={ICON[s.status]} size={11} /> {label}

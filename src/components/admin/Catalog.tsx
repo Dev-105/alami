@@ -89,7 +89,7 @@ export function CatalogPanel({ data, act }: { data: AdminData; act: Act }) {
               onClick={() => setSvc(s)}
               className={cx('rounded-full border-2 px-3 py-1.5 text-sm font-bold', s.is_active ? 'border-brand-500' : 'border-dashed border-zinc-400 opacity-50')}
             >
-              <Ico name={serviceIcon(s.emoji)} /> {lang === 'ar' ? s.name_ar : s.name_darja} · <span className="num">{money(s.price)} · {s.duration_minutes}′</span>
+              {s.is_preselected && <Ico name="stars" className="text-brand-500" />} <Ico name={serviceIcon(s.emoji)} /> {lang === 'ar' ? s.name_ar : s.name_darja} · <span className="num">{money(s.price)} · {s.duration_minutes}′</span>
             </button>
           ))}
         </div>
@@ -163,6 +163,8 @@ function ServiceModal({ value, onClose, act }: { value: Partial<ServiceBubble>; 
           </Field>
         </div>
         <Toggle checked={f.is_active !== false} onChange={(v) => set('is_active', v)} label={t('active')} />
+        {/* pre-chosen for customers: booking is one tap faster */}
+        <Toggle checked={!!f.is_preselected} onChange={(v) => set('is_preselected', v)} label={t('preselectedService')} />
         <div className="flex gap-2">
           <Button className="flex-1" onClick={() => act({ type: 'upsert_service', ...f }).then(onClose).catch(() => null)}>
             {t('save')}

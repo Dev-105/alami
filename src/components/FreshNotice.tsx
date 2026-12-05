@@ -52,7 +52,7 @@ export function FreshNotice({
       {onRefresh && !showFresh && (
         <>
           {fetchedAt > 0 && <span aria-hidden>·</span>}
-          <RefreshButton plain onClick={onRefresh} left={cooldownLeft} />
+          <RefreshButton plain onClick={onRefresh} left={cooldownLeft} since={fetchedAt} />
         </>
       )}
     </div>

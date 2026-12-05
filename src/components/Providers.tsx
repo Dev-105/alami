@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Icon3D } from './Icon';
 import { playSound } from '@/lib/sounds';
 import { startFlames } from '@/lib/flames';
+import { markUpdates, watchForUpdates } from '@/lib/updates';
 import { alamiConfig, type Lang, type Theme } from '@/config/alami.config';
 import { translate, type I18nKey, errorKeys } from '@/config/i18n';
 import { ApiError } from '@/lib/api';
@@ -103,6 +104,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   // Real particle fire around every game-winner card on any page (one shared loop)
   useEffect(() => startFlames(), []);
+  useEffect(() => watchForUpdates(), []);
 
   // Push mirrored by the service worker → in-app toast in open tabs (one per event key)
   // + cash / discount sound for money movements (plays only where staff sounds are enabled).
@@ -117,6 +119,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         seen.add(m.key);
       }
       toast(m.body ? `${m.title} — ${m.body}` : m.title, 'info');
+      markUpdates(); // something changed → the refresh button blinks (no automatic fetch)
       if (m.kind) void playSound(m.kind === 'credit' ? 'cash' : 'discount');
     };
     navigator.serviceWorker.addEventListener('message', onMsg);

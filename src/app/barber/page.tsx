@@ -126,6 +126,8 @@ const ledgerKey: Record<string, I18nKey> = {
   rollover_release: 'releaseSavings',
   bonus: 'bonus',
   reimbursement: 'reimbursed',
+  credit_hold: 'ledgerCreditHold',
+  credit_paid: 'ledgerCreditPaid',
 };
 
 export default function BarberDashboard() {
@@ -135,7 +137,6 @@ export default function BarberDashboard() {
     snapshotKey: 'barber-me',
     cooldownSec: alamiConfig.timing.ownerLockSeconds, // staff: 20 s lock
     manualOnly: true, // the barber taps refresh any time (alerts arrive by push)…
-    autoCycle: alamiConfig.autoRefresh.barber, // …plus an automatic refresh every 3 hours
   });
   const d = live.data;
   const now = useNow(15_000);
@@ -358,7 +359,7 @@ export default function BarberDashboard() {
                 <LiveStatusBadge b={d.day} />
               </div>
             </div>
-            <RefreshButton onClick={live.refresh} left={live.cooldownLeft} small />
+            <RefreshButton onClick={live.refresh} left={live.cooldownLeft} since={live.fetchedAt} small />
           </div>
           <div className="grid grid-cols-3 gap-2">
             {(['available', 'on_break', 'closed'] as ChairStatus[]).map((s) => (
@@ -763,7 +764,7 @@ export default function BarberDashboard() {
         <Ico name="qr" size={26} />
       </button>
       <Modal open={salonQrOpen} onClose={() => setSalonQrOpen(false)} title={t('salonQr')}>
-        <SalonQrSheet slug={d.branch.slug} name={d.branch.name} />
+        <SalonQrSheet slug={d.branch.slug} name={d.branch.name} barberId={b.id} barberName={b.display_name} />
       </Modal>
 
       {/* Bottom navigation – separate views (shared with the owner dashboard) */}
@@ -853,13 +854,16 @@ export default function BarberDashboard() {
 }
 
 /** The salon's public QR (opens /salon/<slug>): shown from the floating button. */
-function SalonQrSheet({ slug, name }: { slug: string; name: string }) {
+function SalonQrSheet({ slug, name, barberId, barberName }: { slug: string; name: string; barberId: string; barberName: string }) {
   const { t } = usePrefs();
   const base = (process.env.NEXT_PUBLIC_SITE_URL || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
-  const url = `${base}/salon/${slug}`;
+  // this barber's QR: opens a new turn with him already chosen (only name + phone left)
+  const url = `${base}/salon/${slug}?b=${barberId}`;
   return (
     <div className="flex flex-col items-center gap-3 text-center">
-      <div className="font-black">{name}</div>
+      <div className="font-black">
+        {name} · {barberName}
+      </div>
       <div className="rounded-2xl bg-white p-4 shadow-inner">
         <QRCodeSVG value={url} size={260} level="M" />
       </div>

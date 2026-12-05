@@ -14,7 +14,7 @@ import { fmtTime } from '@/lib/time';
 import { cx, money, sum } from '@/lib/format';
 import type { Barber, ShopExpense, Transaction, WalletAdjustment } from '@/lib/types';
 import { Ico, Icon3D } from '@/components/Icon';
-import { BonusCard, type BonusPool, type BonusRule } from '@/components/admin/BonusCard';
+import type { BonusPool, BonusRule } from '@/components/admin/BonusCard';
 import { ActionButton } from '@/components/ui';
 import { leaveWallet } from '@/lib/walletNav';
 import { DeviceLockGate } from '@/components/DeviceLock';
@@ -167,7 +167,7 @@ export default function BarberWalletPage() {
               );
             })}
           </div>
-          <RefreshButton onClick={live.refresh} left={live.cooldownLeft} small />
+          <RefreshButton onClick={live.refresh} left={live.cooldownLeft} since={live.fetchedAt} small />
         </div>
         {/* Loading another barber: wallet-shaped shimmer (the barber chips above stay usable) */}
         {!ready && (live.error && !live.loading && live.error.code !== 'UNAUTHORIZED' ? <Card className="text-red-600">{errText(live.error)}</Card> : <WalletSkeleton />)}
@@ -218,9 +218,7 @@ export default function BarberWalletPage() {
               </Button>
             </div>
 
-            {day === 'today' && (
-              <BonusCard barberId={b.id} rule={d.bonusRule} pool={d.bonusPool} disabled={live.offline} onChanged={live.reload} />
-            )}
+            {/* rewards moved to the top of the owner's barbers section (admin → barbers) */}
 
             <Tabs
               value={day}

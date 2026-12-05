@@ -31,8 +31,8 @@ declare
     -- money (incl. the products wallet)
     'product_moves', 'transaction_price_logs', 'wallet_adjustments', 'transactions',
     'shop_expenses', 'barber_bonus_pools', 'monthly_archive_summaries',
-    -- queue
-    'queue_tickets',
+    -- queue (+ complaints about turns, migration 015)
+    'complaints', 'queue_tickets',
     -- logs
     'notification_log', 'client_action_log', 'client_blocks', 'daily_exports'
   ];

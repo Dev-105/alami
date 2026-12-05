@@ -23,6 +23,8 @@ import { messages, notify, ticketUrl } from '@/lib/server/push';
 import { notifyQueueProgress } from '@/lib/server/pushEvents';
 import type { QueueTicket, Transaction } from '@/lib/types';
 import { prizeMath } from '@/lib/prize';
+import { applyCoins, ensureCustomer } from '@/lib/server/loyalty';
+import { settleCredit } from '@/lib/server/credit';
 
 export const dynamic = 'force-dynamic';
 
@@ -154,6 +156,8 @@ export const POST = handler(async (req: Request) => {
       if (credit) {
         const probe = await db().from('transactions').select('is_credit').limit(1);
         if (probe.error) throw new HttpError(503, 'MIGRATION_013_REQUIRED');
+        const probe15 = await db().from('transactions').select('credit_held').limit(1);
+        if (probe15.error) throw new HttpError(503, 'MIGRATION_015_REQUIRED');
       }
       const pm = prizeMath(prize, pd.price);
       const finalPrice = Math.round((collected + (pm?.addBack ?? 0)) * 100) / 100;
@@ -171,6 +175,21 @@ export const POST = handler(async (req: Request) => {
         }),
       );
       await recalcBarber(barberId);
+      // +15 points after EVERY completed cut (on top of service and game points). A turn added by
+      // the barber with a phone but no customer yet gets its customer here, so no visit is missed.
+      if (alamiConfig.loyalty.visitCoins > 0) {
+        let customerId = t.customer_id ?? null;
+        if (!customerId && (t.client_phone || body.creditPhone)) {
+          const c = await ensureCustomer(t.client_phone || str(body.creditPhone, 20), t.client_name);
+          if (c) {
+            customerId = c.id;
+            await db().from('queue_tickets').update({ customer_id: c.id }).eq('id', t.id);
+          }
+        }
+        if (customerId) {
+          await applyCoins(customerId, alamiConfig.loyalty.visitCoins, 'visit', t.id, null).catch((e) => console.error('[alami] visit coins', e));
+        }
+      }
       if (credit) {
         must(
           await db()
@@ -179,6 +198,8 @@ export const POST = handler(async (req: Request) => {
             .eq('id', String(txId))
             .select('id'),
         );
+        // credit ("نوار"): the barber gets nothing yet – his share is held until the credit is paid
+        must(await db().rpc('credit_hold', { p_tx: String(txId) }));
       }
       if (prize && pm && pm.worth > 0) {
         const row = {
@@ -204,18 +225,13 @@ export const POST = handler(async (req: Request) => {
     // ---------------- credit ("نوار"): the barber marks HIS OWN credit as paid
     case 'settle_credit': {
       const barber = await getBarber(barberId);
-      const rows = must(
-        await db()
-          .from('transactions')
-          .update({ credit_settled_at: new Date().toISOString(), credit_settled_by: byOwner ? 'owner' : `barber:${barber.display_name}` })
-          .eq('id', str(body.txId, 64))
-          .eq('barber_id', barberId)
-          .eq('is_credit', true)
-          .is('credit_settled_at', null)
-          .select('id'),
-      ) as { id: string }[];
-      if (!rows.length) throw new HttpError(404, 'NOT_FOUND');
-      return ok({ ok: true });
+      const txId = str(body.txId, 64);
+      const own = must(await db().from('transactions').select('id').eq('id', txId).eq('barber_id', barberId).eq('is_credit', true).is('credit_settled_at', null)) as { id: string }[];
+      if (!own.length) throw new HttpError(404, 'NOT_FOUND');
+      // paid → the held share goes into the barber's wallet now
+      const paid = await settleCredit(txId, byOwner ? 'owner' : `barber:${barber.display_name}`);
+      await notify({ owner: true }, messages.creditPaid(barber.display_name, paid), `credit-paid:${txId}`).catch(() => null);
+      return ok({ ok: true, paid });
     }
 
     // ---------------- products wallet: a sale adds, a stock purchase withdraws

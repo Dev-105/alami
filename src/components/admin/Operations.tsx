@@ -41,6 +41,8 @@ const walletKey: Record<string, I18nKey> = {
   rollover_release: 'releaseSavings',
   bonus: 'bonus',
   reimbursement: 'reimbursed',
+  credit_hold: 'ledgerCreditHold',
+  credit_paid: 'ledgerCreditPaid',
 };
 
 type Op =

@@ -21,7 +21,7 @@ import type { QueueTicket, StoreProduct } from '@/lib/types';
 import { gamesFor, playGame } from '@/lib/server/games';
 import { applyCoins, serviceCoins } from '@/lib/server/loyalty';
 import { redemptionCode } from '@/lib/server/redemptions';
-import { ticketView } from '@/lib/server/ticketView';
+import { complaintOpensAt, ticketView } from '@/lib/server/ticketView';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,6 +46,24 @@ export const POST = handler(async (req: Request, ctx: { params: Promise<{ code: 
 
   // ---- games / feedback / points store (work outside the waiting states too)
   if (body.action === 'play') return ok(await playGame(ticket, str(body.gameId, 64), { answers: body.answers, pick: body.pick }));
+
+  if (body.action === 'complaint') {
+    // a complaint about the barber: from 10 minutes before the turn, during and after it
+    const opens = complaintOpensAt(ticket);
+    if (!['waiting', 'called', 'in_service', 'done'].includes(ticket.status) || (opens != null && Date.now() < opens)) throw new HttpError(400, 'COMPLAINT_NOT_YET');
+    const rating = Math.min(5, Math.max(1, Math.round(Number(body.rating)) || 1));
+    const description = str(body.description, 500).trim();
+    if (description.length < 3) throw new HttpError(400, 'BAD_REQUEST');
+    const ins = await db()
+      .from('complaints')
+      .insert({ ticket_id: ticket.id, barber_id: ticket.barber_id, branch_id: ticket.branch_id, client_name: ticket.client_name, rating, description })
+      .select('id');
+    if (ins.error && /complaints_ticket_uidx|duplicate/.test(ins.error.message)) throw new HttpError(409, 'COMPLAINT_ALREADY_SENT');
+    if (ins.error) throw new HttpError(503, 'MIGRATION_015_REQUIRED');
+    const barber = await getBarber(ticket.barber_id);
+    await notify({ owner: true }, messages.complaint(barber.display_name, ticket.client_name, rating), `complaint:${ticket.id}`).catch(() => null);
+    return ok({ ok: true });
+  }
 
   if (body.action === 'feedback') {
     // after the cut: rating + "how much did you pay?" → coins only when the amount matches

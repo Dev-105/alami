@@ -105,6 +105,7 @@ export default function AdminDashboard() {
           <Icon3D name={current.icon} tone={current.tone} />
           <h1 className="flex-1 text-xl font-black">{current.label}</h1>
           <RefreshButton
+            since={live.fetchedAt}
             onClick={() => {
               // full refresh: every cached owner view (other salons / periods / days) is dropped,
               // so switching salon or section afterwards always shows up-to-date data

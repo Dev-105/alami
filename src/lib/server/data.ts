@@ -17,6 +17,7 @@ import type {
 import { db, must } from './supabase';
 import { messages, notify } from './push';
 import { HttpError } from './http';
+import { getSetting } from './settings';
 import { ensureCustomer } from './loyalty';
 
 const MIN = 60_000;
@@ -56,11 +57,25 @@ export async function getBarber(id: string): Promise<Barber> {
 }
 
 export async function getBranchCatalog(branchId: string) {
+  // merged services (owner setting): every salon offers the services of all salons
+  const merged = (await getSetting('merge_services')) === true;
+  const sq = db().from('service_bubbles').select('*').eq('is_active', true).order('sort_order');
   const [services, offers] = await Promise.all([
-    db().from('service_bubbles').select('*').eq('branch_id', branchId).eq('is_active', true).order('sort_order'),
+    merged ? sq : sq.eq('branch_id', branchId),
     db().from('special_offers').select('*').eq('branch_id', branchId).eq('is_active', true).order('created_at'),
   ]);
-  return { services: must(services) as ServiceBubble[], offers: must(offers) as SpecialOffer[] };
+  let list = must(services) as ServiceBubble[];
+  if (merged) {
+    // same service in two salons → shown once (this salon's version first)
+    const seen = new Set<string>();
+    list = [...list.filter((s) => s.branch_id === branchId), ...list.filter((s) => s.branch_id !== branchId)].filter((s) => {
+      const k = (s.name_darja || '').trim().toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).sort((a, b) => a.sort_order - b.sort_order);
+  }
+  return { services: list, offers: must(offers) as SpecialOffer[] };
 }
 
 export interface BarberDay {
@@ -488,7 +503,8 @@ export function toPublicDay(day: BarberDay): PublicBarberDay {
     openAt: day.openAt,
     closeAt: day.closeAt,
     blocks: day.blocks,
-    acceptingToday: visible && nextFreeAt < intakeCutoff(day),
+    lastIntakeAt: intakeCutoff(day) - alamiConfig.timing.serviceDefaultMinutes * MIN,
+    acceptingToday: visible && nextFreeAt + alamiConfig.timing.serviceDefaultMinutes * MIN <= intakeCutoff(day),
     queue: day.est.ordered.map((id) => {
       const t = day.tickets.find((x) => x.id === id)!;
       const e = day.est.estimates[id];

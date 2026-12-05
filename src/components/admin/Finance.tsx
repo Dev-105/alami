@@ -31,7 +31,7 @@ export function ExpensesPanel({ data, act }: { data: AdminData; act: Act }) {
   const [open, setOpen] = useState(false);
   const [pBranch, setPBranch] = useState(data.branches[0]?.id ?? '');
   const pMoves = (data.productMoves ?? []).filter((m) => m.branch_id === pBranch);
-  const pBalance = Math.round(pMoves.reduce((a, m) => a + (m.kind === 'sale' ? 1 : -1) * Number(m.amount), 0) * 100) / 100;
+  const pBalance = Math.round(pMoves.filter((m) => !m.deleted_at).reduce((a, m) => a + (m.kind === 'sale' ? 1 : -1) * Number(m.amount), 0) * 100) / 100;
   const pendingPocket = data.expenses.filter((e) => e.paid_by === 'barber_pocket' && !e.reimbursed && !e.deleted_at);
 
   return (
@@ -89,7 +89,7 @@ export function ExpensesPanel({ data, act }: { data: AdminData; act: Act }) {
                     {e.description} {e.deleted_at && <Badge tone="red">{t('deletedTag')}</Badge>}
                   </div>
                   <div className="text-xs text-zinc-500">
-                    {names.branch[e.branch_id]} {e.barber_id && `· ${names.barber[e.barber_id] ?? ''}`}
+                    {e.is_shared ? t('allSalons') : names.branch[e.branch_id]} {e.barber_id && `· ${names.barber[e.barber_id] ?? ''}`}
                   </div>
                 </td>
                 <td className="p-2 text-center">
@@ -129,13 +129,15 @@ export function ExpensesPanel({ data, act }: { data: AdminData; act: Act }) {
 
 function ExpenseModal({ data, onClose, act }: { data: AdminData; onClose: () => void; act: Act }) {
   const { t } = usePrefs();
-  const [f, setF] = useState({ branch_id: data.branches[0]?.id ?? '', barber_id: '', description: '', category: 'supplies', amount: '', paid_by: 'owner', expense_date: data.today });
+  const merged = data.settings?.merge_expenses === true;
+  const [f, setF] = useState({ branch_id: merged ? 'all' : (data.branches[0]?.id ?? ''), barber_id: '', description: '', category: 'supplies', amount: '', paid_by: 'owner', expense_date: data.today });
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
   return (
     <Modal open onClose={onClose} title={t('addExpense')}>
       <div className="space-y-3">
         <Field label={t('branch')}>
           <Select value={f.branch_id} onChange={(e) => set('branch_id', e.target.value)}>
+            {merged && <option value="all">{t('allSalons')}</option>}
             {data.branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}

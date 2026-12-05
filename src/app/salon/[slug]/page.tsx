@@ -55,7 +55,6 @@ export default function SalonPage() {
     snapshotKey: `salon-${slug}`,
     cooldownSec: alamiConfig.timing.customerLockSeconds,
     manualOnly: true,
-    autoCycle: alamiConfig.autoRefresh.customer, // every 5 min, 3 times, then manual
   });
   const data = live.data;
 
@@ -93,6 +92,35 @@ export default function SalonPage() {
     pickedByUser.current = true;
     setBarberId(id);
   };
+  // Scanned from a barber's QR (?b=<barber>): that barber is chosen right away – today when he
+  // takes turns now, otherwise a booking for tomorrow (times avoid his rest windows).
+  const fromQr = useRef<string | null>(null);
+  const qrApplied = useRef(false);
+  useEffect(() => {
+    if (fromQr.current === null) fromQr.current = new URLSearchParams(window.location.search).get('b') ?? '';
+    const want = fromQr.current;
+    if (!data || !want || qrApplied.current) return;
+    qrApplied.current = true;
+    const today = data.barbers.find((x) => x.id === want);
+    if (today?.acceptingToday) {
+      setMode('today');
+      pickBarber(want);
+    } else if (data.branch.next_day_booking_enabled && data.tomorrowBarbers.some((x) => x.id === want)) {
+      setMode('tomorrow');
+      pickBarber(want);
+      toast(t('qrTomorrowHint'), 'info');
+    } else if (today) {
+      pickBarber(want);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
+  // the owner's pre-selected services start chosen (the customer can still change them)
+  const preselected = useMemo(() => (data?.services ?? []).filter((s) => s.is_preselected).map((s) => s.id), [data?.services]);
+  useEffect(() => {
+    if (barberId && !offerId && serviceIds.length === 0 && preselected.length) setServiceIds(preselected);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [barberId, preselected]);
   useEffect(() => {
     if (!barberId || !pickedByUser.current) return;
     pickedByUser.current = false;

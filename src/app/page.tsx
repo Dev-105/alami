@@ -18,11 +18,13 @@ interface BranchLite {
   address: string | null;
   open_time: string;
   close_time: string;
+  barbers?: { id: string; display_name: string; chair_number: number }[];
 }
 
 export default function Home() {
   const { t, lang } = usePrefs();
-  const live = useLiveData<{ branches: BranchLite[] }>('/api/public/branches', { snapshotKey: 'branches' });
+  // manual only (no background polling): the list rarely changes
+  const live = useLiveData<{ branches: BranchLite[] }>('/api/public/branches', { snapshotKey: 'branches', manualOnly: true });
   const [mine, setMine] = useState<MyTicket[]>([]);
   useEffect(() => setMine(getVisibleTickets()), []);
 
@@ -60,6 +62,16 @@ export default function Home() {
             <Link key={b.id} href={`/salon/${b.slug}`} className="card block transition hover:border-brand-500">
               <div className="flex items-center gap-3 text-xl font-black"><Icon3D name="shop" />{b.name}</div>
               {b.address && <div className="mt-1 text-sm text-zinc-500"><Ico name="location" /> {b.address}</div>}
+              {/* who works here: an overview before choosing the salon, then the barber */}
+              {!!b.barbers?.length && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {b.barbers.map((x) => (
+                    <span key={x.id} className="home-barber-chip">
+                      <Ico name="barber" size={12} /> {x.display_name}
+                    </span>
+                  ))}
+                </div>
+              )}
               <div className="num mt-2 text-end text-sm font-semibold text-zinc-500">
                 {b.open_time.slice(0, 5)} → {b.close_time.slice(0, 5)}
               </div>
@@ -68,15 +80,7 @@ export default function Home() {
           {live.data && !live.data.branches.length && <p className="text-zinc-500">{t('noSalons')}</p>}
         </div>
 
-        <h2 className="mb-3 mt-10 text-sm font-bold uppercase tracking-wide text-zinc-500">{t('staffArea')}</h2>
-        <div className="grid grid-cols-2 gap-3">
-          <Link href="/barber" className="card flex flex-col items-center gap-2 text-center font-bold hover:border-brand-500">
-            <Icon3D name="scissors" tone="sky" />{t('barberSpace')}
-          </Link>
-          <Link href="/admin" className="card flex flex-col items-center gap-2 text-center font-bold hover:border-brand-500">
-            <Icon3D name="owner" tone="violet" />{t('ownerSpace')}
-          </Link>
-        </div>
+        {/* no barber / owner buttons here: staff open /barber or /admin directly (their own QR / link) */}
       </main>
     </>
   );

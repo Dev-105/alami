@@ -8,6 +8,7 @@ import { cx, money } from '@/lib/format';
 import { useNow } from '@/lib/hooks';
 import type { GameKind, GameReward, StoreProduct } from '@/lib/types';
 import { RedeemModal, RedemptionQrModal } from './Store';
+import { SatisfactionPicker } from './Complaint';
 
 /* -------------------------------------------------------------------------- types */
 export interface PublicGame {
@@ -40,6 +41,8 @@ export interface LoyaltyInfo {
   products: StoreProduct[];
   reward: GameReward | null;
   feedbackDone: boolean;
+  /** points of the visit itself (+15 after every completed cut) */
+  visitCoins?: number;
   coinsAwarded: number | null;
   paidMismatch: boolean;
   canFeedback: boolean;
@@ -690,12 +693,22 @@ export function LoyaltyPanel({ code, info, onChange }: { code: string; info: Loy
   return (
     <>
       {info.canFeedback && !info.feedbackDone && <FeedbackCard code={code} onDone={onChange} />}
-      {info.feedbackDone && info.coinsAwarded != null && info.coinsAwarded > 0 && (
+      {!!info.visitCoins && info.visitCoins > 0 && (
         <Card className="anim-pop reward-card text-center font-black">
-          <Ico name="coin" /> +{info.coinsAwarded} {t('coins')}
+          <Ico name="coin" /> {t('visitCoinsEarned', { n: info.visitCoins })}
         </Card>
       )}
-      {info.paidMismatch && <Card className="text-center text-sm font-bold text-amber-700 dark:text-amber-300">{t('paidMismatchNote')}</Card>}
+      {/* review sent: a clean thank-you – the customer is never told about the price check */}
+      {info.feedbackDone && (
+        <Card className="anim-pop text-center font-black text-emerald-700 dark:text-emerald-300">
+          <Ico name="check" /> {t('reviewThanks')}
+          {info.coinsAwarded != null && info.coinsAwarded > 0 && (
+            <span className="ms-2 text-brand-600 dark:text-brand-400">
+              <Ico name="coin" /> +{info.coinsAwarded}
+            </span>
+          )}
+        </Card>
+      )}
 
       {info.hasPhone && info.coins !== null && (
         <Card className="anim-in space-y-3">
@@ -762,23 +775,18 @@ export function LoyaltyPanel({ code, info, onChange }: { code: string; info: Loy
 
 function FeedbackCard({ code, onDone }: { code: string; onDone: () => void }) {
   const { t, toast, errText } = usePrefs();
-  const [rating, setRating] = useState(5);
+  const [rating, setRating] = useState<number | null>(null);
   const [paid, setPaid] = useState('');
   const [text, setText] = useState('');
-  const stars = useMemo(() => [1, 2, 3, 4, 5], []);
   return (
     <Card className="anim-in space-y-3 border-2 border-brand-500/50">
       <h2 className="flex items-center gap-2 text-lg font-extrabold">
         <Icon3D name="stars" tone="amber" size="sm" /> {t('feedbackTitle')}
       </h2>
       <p className="text-xs text-zinc-500">{t('feedbackHint')}</p>
-      <div className="flex justify-center gap-1" dir="ltr">
-        {stars.map((s) => (
-          <button key={s} onClick={() => setRating(s)} aria-label={String(s)} className={cx('text-3xl transition-transform active:scale-90', s <= rating ? 'text-amber-400' : 'text-zinc-300 dark:text-zinc-700')}>
-            ★
-          </button>
-        ))}
-      </div>
+      {/* 3 clear faces: not satisfied / so-so / satisfied */}
+      <div className="text-sm font-bold">{t('satisfactionAsk')}</div>
+      <SatisfactionPicker value={rating} onChange={setRating} />
       <Field label={t('howMuchPaid')}>
         <Input type="number" inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)} dir="ltr" placeholder="DH" />
       </Field>
@@ -787,11 +795,12 @@ function FeedbackCard({ code, onDone }: { code: string; onDone: () => void }) {
       </Field>
       <Button
         className="w-full"
-        disabled={!paid}
+        disabled={!paid || !rating}
         onClick={async () => {
           try {
             const r = await apiPost<{ coins: number; match: boolean }>(`/api/public/tickets/${code}`, { action: 'feedback', rating, paid: Number(paid), feedback: text });
-            toast(r.match ? t('coinsEarned', { n: r.coins }) : t('paidMismatchNote'), r.match ? 'ok' : 'info');
+            toast(t('reviewThanks'), 'ok');
+            void r;
             onDone();
             return true;
           } catch (e) {

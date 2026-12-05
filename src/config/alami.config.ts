@@ -57,6 +57,10 @@ export const alamiConfig = {
     serviceMinMinutes: 30,
     serviceMaxMinutes: 45,
     serviceDefaultMinutes: 35,
+    /** The customer can file a complaint about the barber from X minutes before the turn. */
+    complaintOpensBeforeMinutes: 10,
+    /** The refresh button starts blinking X minutes after the last refresh (manual refresh only). */
+    refreshBlinkAfterMinutes: 10,
     /** Called client gets this many minutes to show up before skip/removal. */
     graceMinutes: 10,
     /** Choices offered to the barber for the grace period. */
@@ -84,6 +88,8 @@ export const alamiConfig = {
   /** Customer coins (النقاط) – identified by phone number. */
   loyalty: {
     welcomeCoins: 50,
+    /** Every completed visit: + these points (on top of service / game points). */
+    visitCoins: 15,
     /** After a service: round(paid × coinsPerDh) (at least minServiceCoins) + random 0…randomBonusMax. */
     coinsPerDh: 0.2,
     minServiceCoins: 3,
@@ -92,7 +98,10 @@ export const alamiConfig = {
     paidToleranceDh: 1,
   },
 
-  /** Automatic refresh rules (besides the manual refresh button). */
+  /**
+   * Automatic refresh rules – no longer used: every screen refreshes ONLY when the user taps
+   * refresh; the button blinks when updates are ready (lib/updates.ts). Kept for reference.
+   */
   autoRefresh: {
     customer: { everySec: 5 * 60, maxCycles: 3 }, // then manual only
     barber: { everySec: 3 * 60 * 60, maxCycles: 0 }, // every 3 hours, 0 = unlimited cycles

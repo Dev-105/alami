@@ -98,6 +98,8 @@ const ADJ: Record<string, L> = {
   bonus: { darja: 'زيادة', ar: 'مكافأة' },
   reimbursement: { darja: 'ترجاع مصروف', ar: 'تعويض مصروف' },
   price_edit: { darja: 'تبديل الثمن', ar: 'تعديل السعر' },
+  credit_hold: { darja: 'نوار (محبوس)', ar: 'دين (محجوز)' },
+  credit_paid: { darja: 'نوار تخلص', ar: 'دين مسدَّد' },
 };
 const PAID_BY: Record<string, L> = {
   shop_cash: { darja: 'الكاسة', ar: 'صندوق المحل' },

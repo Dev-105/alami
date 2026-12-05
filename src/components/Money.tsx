@@ -89,6 +89,7 @@ export interface ProductMoveItem {
   created_by?: string;
   created_at: string;
   branch_id?: string;
+  deleted_at?: string | null;
 }
 
 /**
@@ -146,16 +147,19 @@ export function ProductsWallet({
       </div>
       {moves.length > 0 && (
         <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-          {moves.slice(0, 15).map((m) => (
-            <li key={m.id} className="flex items-center gap-2 py-2">
-              <Badge tone={m.kind === 'sale' ? 'green' : 'red'}>{m.kind === 'sale' ? t('productSale') : t('productPurchase')}</Badge>
-              <span className="flex-1 font-bold">{m.product_name}</span>
+          {withRunningBalance(moves, balance).slice(0, 15).map(({ m, after }) => (
+            <li key={m.id} className={cx('flex flex-wrap items-center gap-2 py-2', m.deleted_at && 'opacity-45')} title={m.deleted_at ? t('deletedNotCounted') : undefined}>
+              <Badge tone={m.deleted_at ? 'zinc' : m.kind === 'sale' ? 'green' : 'red'}>{m.kind === 'sale' ? t('productSale') : t('productPurchase')}</Badge>
+              <span className={cx('flex-1 font-bold', m.deleted_at && 'line-through')}>{m.product_name}</span>
+              {m.deleted_at && <Badge tone="red">{t('deletedTag')}</Badge>}
               <span className="num text-xs text-zinc-500">{fmtDateTime(m.created_at)}</span>
-              <span className={cx('num font-black', m.kind === 'sale' ? 'text-emerald-600' : 'text-red-600')}>
+              <span className={cx('num font-black', m.deleted_at ? 'text-zinc-400 line-through' : m.kind === 'sale' ? 'text-emerald-600' : 'text-red-600')}>
                 {m.kind === 'sale' ? '+' : '−'}
                 {money(m.amount)}
               </span>
-              {onDelete && (
+              {/* the balance right after this entry (removed entries change nothing) */}
+              {!m.deleted_at && <span className="num rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-bold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">= {money(after)}</span>}
+              {onDelete && !m.deleted_at && (
                 <ActionButton
                   iconOnly
                   className="text-zinc-400 hover:text-red-600"
@@ -180,6 +184,16 @@ export function ProductsWallet({
       )}
     </Card>
   );
+}
+
+/** newest first: the balance right after each entry, walking back from the current balance */
+function withRunningBalance(moves: ProductMoveItem[], current: number) {
+  let bal = current;
+  return moves.map((m) => {
+    const after = Math.round(bal * 100) / 100;
+    if (!m.deleted_at) bal -= (m.kind === 'sale' ? 1 : -1) * Number(m.amount);
+    return { m, after };
+  });
 }
 
 function ProductMoveModal({ kind, onClose, onSubmit }: { kind: 'sale' | 'purchase'; onClose: () => void; onSubmit: (b: { name: string; amount: number }) => Promise<unknown> }) {

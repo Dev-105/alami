@@ -181,6 +181,8 @@ export const messages = {
       bonus: { darja: 'زيادة', ar: 'مكافأة' },
       reimbursement: { darja: 'ترجع ليك مصروف', ar: 'تعويض مصروف' },
       price_edit: { darja: 'تبدل مبلغ خدمة', ar: 'تعديل مبلغ خدمة' },
+      credit_hold: { darja: 'نوار: مازال ما تخلص', ar: 'دين: لم يُسدَّد بعد' },
+      credit_paid: { darja: 'نوار تخلص', ar: 'تم تسديد الدين' },
     };
     const l = label[type] ?? { darja: 'تبديل فالبزطام', ar: 'تعديل في المحفظة' };
     const sign = amount < 0 ? '-' : '+';
@@ -227,6 +229,18 @@ export const messages = {
     body: { darja: `الجائزة: ${prize}`, ar: `الجائزة: ${prize}` },
     url: '/barber#queue',
     tag: 'barber-queue',
+  }),
+  creditPaid: (barber: string, share: number): PushMessage => ({
+    title: { darja: `نوار تخلص · ${barber}`, ar: `تم تسديد دين · ${barber}` },
+    body: { darja: `تزاد للحلاق ${DH(share)}`, ar: `أضيف للحلاق ${DH(share)}` },
+    url: '/admin#finance',
+    tag: 'owner-logs',
+  }),
+  complaint: (barber: string, client: string, rating: number): PushMessage => ({
+    title: { darja: `شكاية على ${barber}`, ar: `شكوى بخصوص ${barber}` },
+    body: { darja: `${client} · ${rating <= 2 ? 'ماشي راضي' : 'متوسط'}`, ar: `${client} · ${rating <= 2 ? 'غير راضٍ' : 'متوسط'}` },
+    url: '/admin#barbers',
+    tag: 'owner-logs',
   }),
   paidMismatch: (name: string, recorded: number, claimed: number): PushMessage => ({
     title: { darja: `فرق فالخلاص: ${name}`, ar: `اختلاف في الدفع: ${name}` },

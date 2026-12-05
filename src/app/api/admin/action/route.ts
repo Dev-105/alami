@@ -8,6 +8,8 @@ import { messages, notify } from '@/lib/server/push';
 import { addCatalog } from '@/lib/server/catalog';
 import { applyCoins, ensureCustomer, serviceCoins } from '@/lib/server/loyalty';
 import { confirmRedemption } from '@/lib/server/redemptions';
+import { settleCredit } from '@/lib/server/credit';
+import { clearSettingsCache } from '@/lib/server/settings';
 import { DEFAULT_OFFER_KEYS, DEFAULT_SERVICE_KEYS, presetPayload } from '@/config/presets';
 
 export const dynamic = 'force-dynamic';
@@ -214,8 +216,12 @@ export const POST = handler(async (req: Request) => {
         is_active: body.is_active !== false,
       };
       if (!row.branch_id || !row.name_darja) throw new HttpError(400, 'BAD_REQUEST');
-      if (id) must(await db().from('service_bubbles').update(row).eq('id', id).select('id'));
-      else must(await db().from('service_bubbles').insert(row).select('id'));
+      // pre-chosen for customers (migration 014) – saved only when the column exists
+      const full = { ...row, is_preselected: !!body.is_preselected };
+      const save = (r: Record<string, unknown>) => (id ? db().from('service_bubbles').update(r).eq('id', id).select('id') : db().from('service_bubbles').insert(r).select('id'));
+      let res = await save(full);
+      if (res.error && /is_preselected/.test(res.error.message)) res = await save(row);
+      must(res);
       return ok({ ok: true });
     }
     case 'delete_service': {
@@ -230,17 +236,13 @@ export const POST = handler(async (req: Request) => {
       return ok({ ok: true });
     }
     case 'settle_credit': {
-      // owner marks any barber's credit ("نوار") as paid
-      const rows = must(
-        await db()
-          .from('transactions')
-          .update({ credit_settled_at: new Date().toISOString(), credit_settled_by: 'owner' })
-          .eq('id', str(body.txId, 64))
-          .eq('is_credit', true)
-          .is('credit_settled_at', null)
-          .select('id'),
-      ) as { id: string }[];
-      if (!rows.length) throw new HttpError(404, 'NOT_FOUND');
+      // owner marks any barber's credit ("نوار") as paid → the barber's share is added now
+      const paid = await settleCredit(str(body.txId, 64), 'owner');
+      return ok({ ok: true, paid });
+    }
+    case 'resolve_complaint': {
+      const r = await db().from('complaints').update({ status: 'resolved', resolved_at: new Date().toISOString() }).eq('id', id!).select('id');
+      if (r.error) throw new HttpError(503, 'MIGRATION_015_REQUIRED');
       return ok({ ok: true });
     }
     case 'product_move': {
@@ -254,7 +256,10 @@ export const POST = handler(async (req: Request) => {
       return ok({ ok: true });
     }
     case 'delete_product_move': {
-      must(await db().from('product_moves').delete().eq('id', id!).select('id'));
+      // kept in the list struck through, out of the balance (migration 014); older DBs: removed
+      const r = await db().from('product_moves').update({ deleted_at: new Date().toISOString() }).eq('id', id!).select('id');
+      if (r.error && /deleted_at/.test(r.error.message)) must(await db().from('product_moves').delete().eq('id', id!).select('id'));
+      else must(r);
       return ok({ ok: true });
     }
     case 'upsert_offer': {
@@ -453,7 +458,24 @@ export const POST = handler(async (req: Request) => {
     }
 
     // ---------------- expenses
+    case 'set_setting': {
+      const key = str(body.key, 40);
+      if (!['merge_expenses', 'merge_services', 'feedback_seen_at'].includes(key)) throw new HttpError(400, 'BAD_REQUEST');
+      const r = await db().from('app_settings').upsert({ key, value: body.value ?? null, updated_at: new Date().toISOString() }).select('key');
+      if (r.error && /app_settings/.test(r.error.message)) throw new HttpError(503, 'MIGRATION_014_REQUIRED');
+      must(r);
+      clearSettingsCache();
+      return ok({ ok: true });
+    }
+
     case 'add_expense': {
+      // "all salons" (merged expenses): stored once, flagged shared, on the first salon
+      if (body.branch_id === 'all') {
+        const first = must(await db().from('branches').select('id').eq('is_active', true).order('created_at').limit(1)) as { id: string }[];
+        if (!first.length) throw new HttpError(400, 'BAD_REQUEST');
+        body.branch_id = first[0].id;
+        body.__shared = true;
+      }
       const amount = numv(body.amount);
       const row = {
         branch_id: str(body.branch_id, 64),
@@ -465,6 +487,12 @@ export const POST = handler(async (req: Request) => {
         expense_date: nullableDate(body.expense_date) ?? today(),
       };
       if (!row.branch_id || !row.description || !(amount > 0)) throw new HttpError(400, 'BAD_REQUEST');
+      if (body.__shared) {
+        const r = await db().from('shop_expenses').insert({ ...row, created_by: 'owner', is_shared: true }).select('id');
+        if (r.error && /is_shared/.test(r.error.message)) throw new HttpError(503, 'MIGRATION_014_REQUIRED');
+        must(r);
+        return ok({ ok: true });
+      }
       const ins = await db().from('shop_expenses').insert({ ...row, created_by: 'owner' }).select('id');
       if (ins.error && /created_by/.test(ins.error.message)) must(await db().from('shop_expenses').insert(row).select('id')); // migration 007 not run yet
       else must(ins);

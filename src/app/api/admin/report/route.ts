@@ -18,9 +18,12 @@ export const GET = handler(async (req: Request) => {
   let ex = db().from('shop_expenses').select('*').gte('expense_date', from).lte('expense_date', to).order('expense_date');
   let wa = db().from('wallet_adjustments').select('*').gte('business_date', from).lte('business_date', to).order('created_at');
   let ar = db().from('monthly_archive_summaries').select('*').gte('year', Number(from.slice(0, 4))).lte('year', Number(to.slice(0, 4)));
+  // merged expenses (owner setting): expenses always cover ALL salons, revenue stays per salon
+  const st = await db().from('app_settings').select('value').eq('key', 'merge_expenses').maybeSingle();
+  const merged = !st.error && st.data?.value === true;
   if (branchId) {
     tx = tx.eq('branch_id', branchId);
-    ex = ex.eq('branch_id', branchId);
+    if (!merged) ex = ex.eq('branch_id', branchId);
     wa = wa.eq('branch_id', branchId);
     ar = ar.eq('branch_id', branchId);
   }
@@ -28,7 +31,9 @@ export const GET = handler(async (req: Request) => {
   if (branchId) pl = pl.eq('branch_id', branchId);
   const [a, b, c, d, e] = await Promise.all([tx.limit(10000), ex.limit(5000), wa.limit(10000), ar, pl.limit(10000)]);
   // Deleted expenses are returned apart: shown faded in the log, never part of any total.
-  const allExp = must(b) as { deleted_at?: string | null }[];
+  let allExp = must(b) as { deleted_at?: string | null; is_shared?: boolean }[];
+  // not merged + one salon: an "all salons" expense belongs to no single salon
+  if (branchId && !merged) allExp = allExp.filter((x) => !x.is_shared);
   const base = {
     transactions: must(a),
     expenses: allExp.filter((x) => !x.deleted_at),
@@ -36,6 +41,7 @@ export const GET = handler(async (req: Request) => {
     walletAdjustments: must(c),
     archives: must(d),
     priceLogs: e.error ? [] : e.data,
+    mergedExpenses: merged,
   };
   if (sp.get('detail') !== '1') return ok(base);
 

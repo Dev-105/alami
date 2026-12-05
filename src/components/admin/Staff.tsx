@@ -1,11 +1,13 @@
 'use client';
 import { DayOffAdminModal } from './Loyalty';
+import { RewardsPanel } from './Rewards';
+import { FeedbackSection, unseenFeedback } from './Feedback';
 import type { DayOff } from '@/lib/types';
 import Link from 'next/link';
 import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { usePrefs } from '@/components/Providers';
-import { ActionButton, Badge, Button, Card, Field, Input, Modal, Select, Toggle } from '@/components/ui';
+import { ActionButton, Badge, Button, Card, Field, Input, Modal, Select, Tabs, Toggle } from '@/components/ui';
 import { cx, money } from '@/lib/format';
 import { alamiConfig } from '@/config/alami.config';
 import type { Barber, Branch } from '@/lib/types';
@@ -17,8 +19,28 @@ import { rememberReturn } from '@/lib/walletNav';
 export function BranchesPanel({ data, act }: { data: AdminData; act: Act }) {
   const { t } = usePrefs();
   const [edit, setEdit] = useState<Partial<Branch> | null>(null);
+  const merged = data.settings?.merge_expenses === true;
+  const mergedServices = data.settings?.merge_services === true;
   return (
     <div className="space-y-3">
+      {/* «دمج : المصاريف»: one pool of expenses for all salons, revenue stays per salon */}
+      <Card className={cx('flex flex-wrap items-center gap-3', merged && 'border-2 border-brand-500/60')}>
+        <Icon3D name="cart" tone={merged ? 'amber' : 'zinc'} size="sm" />
+        <div className="min-w-0 flex-1">
+          <div className="font-black">{t('mergeExpenses')}</div>
+          <div className="text-xs text-zinc-500">{merged ? t('mergeExpensesOn') : t('mergeExpensesHint')}</div>
+        </div>
+        <Toggle checked={merged} onChange={(v) => act({ type: 'set_setting', key: 'merge_expenses', value: v }).catch(() => null)} label="" />
+      </Card>
+      {/* «دمج : الخدمات»: the services of all salons are offered in every salon */}
+      <Card className={cx('flex flex-wrap items-center gap-3', mergedServices && 'border-2 border-brand-500/60')}>
+        <Icon3D name="scissors" tone={mergedServices ? 'amber' : 'zinc'} size="sm" />
+        <div className="min-w-0 flex-1">
+          <div className="font-black">{t('mergeServices')}</div>
+          <div className="text-xs text-zinc-500">{mergedServices ? t('mergeServicesOn') : t('mergeServicesHint')}</div>
+        </div>
+        <Toggle checked={mergedServices} onChange={(v) => act({ type: 'set_setting', key: 'merge_services', value: v }).catch(() => null)} label="" />
+      </Card>
       <Button onClick={() => setEdit({ open_time: '09:00', close_time: '21:00', default_slot_minutes: 35, next_day_booking_enabled: true, is_active: true })}>
         <Ico name="plus" /> {t('branch')}
       </Button>
@@ -127,9 +149,40 @@ export function BarbersPanel({ data, act }: { data: AdminData; act: Act }) {
   const [edit, setEdit] = useState<(Partial<Barber> & { pin?: string }) | null>(null);
   const [qr, setQr] = useState<Barber | null>(null);
   const branchName = Object.fromEntries(data.branches.map((b) => [b.id, b.name]));
+  // top bar: barbers | reviews & complaints (entering the second one marks everything as seen)
+  const [view, setView] = useState<'barbers' | 'feedback'>('barbers');
+  const unseen = view === 'feedback' ? 0 : unseenFeedback(data);
+  const bar = (
+    <Tabs
+      value={view}
+      onChange={setView}
+      tabs={[
+        { id: 'barbers', label: <><Ico name="barber" /> {t('barbersTab')}</> },
+        {
+          id: 'feedback',
+          label: (
+            <>
+              <Ico name="stars" /> {t('feedbackTab')}
+              {unseen > 0 && <span className="feedback-tab-dot num">{unseen}</span>}
+            </>
+          ),
+        },
+      ]}
+    />
+  );
+  if (view === 'feedback')
+    return (
+      <div className="space-y-3">
+        {bar}
+        <FeedbackSection data={data} />
+      </div>
+    );
 
   return (
     <div className="space-y-3">
+      {bar}
+      {/* rewards (hidden bonus): choose barbers, min / max – apply daily, today only, or remove */}
+      <RewardsPanel data={data} act={act} />
       <Button
         onClick={() =>
           setEdit({ branch_id: data.branches[0]?.id, commission_rate: alamiConfig.money.defaultCommissionRate, chair_number: 1 })

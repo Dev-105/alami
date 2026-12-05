@@ -45,6 +45,8 @@ export interface ServiceBubble {
   price: number;
   sort_order: number;
   is_active: boolean;
+  /** migration 014: pre-chosen for customers when they book */
+  is_preselected?: boolean;
 }
 
 export interface SpecialOffer {
@@ -232,6 +234,8 @@ export interface ShopExpense {
   reimbursed: boolean;
   /** 'owner' | 'barber' – who entered it (migration 007). */
   created_by?: string;
+  /** migration 014: an expense for ALL salons (merged expenses) */
+  is_shared?: boolean;
   /** Soft delete (migration 007): shown faded in logs, never counted. */
   deleted_at?: string | null;
   expense_date: string;
@@ -304,5 +308,7 @@ export interface PublicBarberDay {
   closeAt: number;
   queue: PublicQueueItem[];
   blocks: Block[];
+  /** last instant a new client can still start today */
+  lastIntakeAt?: number;
   acceptingToday: boolean;
 }

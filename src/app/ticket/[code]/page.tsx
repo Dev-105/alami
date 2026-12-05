@@ -25,6 +25,7 @@ import type { I18nKey } from '@/config/i18n';
 import { Ico, serviceIcon } from '@/components/Icon';
 import { AddToCalendarPill } from '@/components/AddToCalendar';
 import { GamesPanel, LoyaltyPanel, type LoyaltyInfo, type PublicGame } from '@/components/customer/Fun';
+import { ComplaintButton } from '@/components/customer/Complaint';
 import { CoinsPill, rememberWalletTicket } from '@/components/customer/Store';
 import type { CalEvent } from '@/lib/calendar';
 
@@ -52,6 +53,7 @@ interface TicketData {
   loyalty?: LoyaltyInfo;
   games?: PublicGame[];
   est: { startAt: number; endAt: number; earlyAt: number; position: number } | null;
+  complaint?: { can: boolean; opensAt: number | null; sent: boolean; status?: 'review' | 'resolved' | null } | null;
   peopleAhead: number;
   barber: { id: string; display_name: string; chair_number: number; chair_status: string };
   branch: { name: string; slug: string; address: string | null; location_url: string | null };
@@ -78,7 +80,6 @@ export default function TicketPage() {
     snapshotKey: `ticket-${code}`,
     cooldownSec: alamiConfig.timing.customerLockSeconds, // refresh button locked 30 s (survives reloads)
     manualOnly: true, // cached state until the client taps refresh…
-    autoCycle: alamiConfig.autoRefresh.customer, // …except 3 automatic refreshes, 5 min apart
   });
   const now = useNow(15_000);
   const [url, setUrl] = useState('');
@@ -315,6 +316,18 @@ export default function TicketPage() {
                 <Button variant="danger" onClick={() => setConfirmLeave(true)} disabled={live.offline || busy}>
                   <Ico name="x" /> {t('cancelRequest')}
                 </Button>
+              )}
+              {/* complaint about the barber: opens 10 minutes before the turn */}
+              {d.complaint?.can && (
+                <ComplaintButton
+                  code={d.ticket.code}
+                  barberName={d.barber.display_name}
+                  opensAt={d.complaint.opensAt}
+                  sent={d.complaint.sent}
+                  status={d.complaint.status}
+                  onSent={live.reload}
+                  disabled={live.offline}
+                />
               )}
               {canChange && (
                 <>

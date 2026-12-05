@@ -47,8 +47,11 @@ export function Overview({ data }: { data: AdminData }) {
 
   // Stats: cached per (period, branch). Within the 20 s lock a visit/reload shows the
   // cache and makes no request; no background polling, no "updating" indicator.
-  const live = useLiveData<ReportData>(`/api/admin/report?from=${from}&to=${to}${branchId ? `&branchId=${branchId}` : ''}`, {
-    snapshotKey: `admin-report:${from}:${to}:${branchId || 'all'}`,
+  // merged expenses: ONE request for all salons; the chosen salon's revenue is filtered here
+  const merged = data.settings?.merge_expenses === true;
+  const qBranch = merged ? '' : branchId;
+  const live = useLiveData<ReportData>(`/api/admin/report?from=${from}&to=${to}${qBranch ? `&branchId=${qBranch}` : ''}`, {
+    snapshotKey: `admin-report:${from}:${to}:${qBranch || 'all'}`,
     cooldownSec: alamiConfig.timing.ownerLockSeconds,
     manualOnly: true,
   });
@@ -62,12 +65,16 @@ export function Overview({ data }: { data: AdminData }) {
 
   const stats = useMemo(() => {
     if (!report) return null;
-    let tot: Totals = totals(report.transactions, report.expenses);
+    const allTx = report.transactions;
+    const txs = merged && branchId ? allTx.filter((x) => x.branch_id === branchId) : allTx;
+    let tot: Totals = totals(txs, report.expenses);
+    // merged: one net profit for all salons together (all revenue − all expenses)
+    if (merged && branchId) tot = { ...tot, net: totals(allTx, report.expenses).net };
     // Yearly: add archived months (their detailed rows were cleared)
     if (period === 'yearly') tot = addTotals(tot, archiveTotals(report.archives.filter((a) => a.year === Number(data.today.slice(0, 4)))));
-    const perBarber = Object.entries(groupBy(report.transactions, (x) => x.barber_id)).map(([id, rows]) => ({ id, ...totals(rows, []) }));
+    const perBarber = Object.entries(groupBy(txs, (x) => x.barber_id)).map(([id, rows]) => ({ id, ...totals(rows, []) }));
     const bucket = period === 'yearly' ? (d: string) => d.slice(0, 7) : (d: string) => d;
-    const series = Object.entries(groupBy(report.transactions, (x) => bucket(x.business_date)))
+    const series = Object.entries(groupBy(txs, (x) => bucket(x.business_date)))
       .map(([k, rows]) => ({ k, v: rows.reduce((a, r) => a + Number(r.final_price), 0) }))
       .sort((a, b) => a.k.localeCompare(b.k));
     if (period === 'yearly')
@@ -80,7 +87,7 @@ export function Overview({ data }: { data: AdminData }) {
     series.sort((a, b) => a.k.localeCompare(b.k));
     // Services per hour of day (activity)
     const hours = new Map<number, number>();
-    for (const x of report.transactions) {
+    for (const x of txs) {
       const h = Number(fmtTime(x.created_at).slice(0, 2));
       hours.set(h, (hours.get(h) || 0) + 1);
     }
@@ -104,9 +111,9 @@ export function Overview({ data }: { data: AdminData }) {
     });
     const hourRange = { from: minToTime(openMin), to: minToTime(closeMin), outside };
     // services on credit not paid yet: in revenue, but not collected cash
-    const openCredit = report.transactions.filter((x) => x.is_credit && !x.credit_settled_at).reduce((a, x) => a + Number(x.final_price), 0);
+    const openCredit = txs.filter((x) => x.is_credit && !x.credit_settled_at).reduce((a, x) => a + Number(x.final_price), 0);
     return { tot, perBarber, series, hourly, hourRange, openCredit };
-  }, [report, period, data.today, branchId, data.branches]);
+  }, [report, period, data.today, branchId, data.branches, merged]);
 
 
   return (
@@ -178,7 +185,7 @@ export function Overview({ data }: { data: AdminData }) {
             <Stat label={t('commission')} value={money(stats.tot.commission)} />
             <Stat label={t('shopShare')} value={money(stats.tot.shopShare)} />
             <Stat label={t('expenses')} value={money(stats.tot.expenses)} tone="red" />
-            <Stat label={t('netProfit')} value={money(stats.tot.net)} tone={stats.tot.net < 0 ? 'red' : 'green'} />
+            <Stat label={merged && branchId ? t('netProfitMerged') : t('netProfit')} value={money(stats.tot.net)} tone={stats.tot.net < 0 ? 'red' : 'green'} />
             <Stat label={t('bonus_short')} value={money(stats.tot.bonus)} />
             <Stat label={t('transactions')} value={stats.tot.count} />
             {stats.openCredit > 0 && <Stat label={t('creditOpenStat')} value={money(stats.openCredit)} tone="red" />}

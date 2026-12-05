@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 /** Everything the owner dashboard manages (catalog, staff, logs, archives, live status). */
 export const GET = handler(async () => {
   await requireAdmin();
-  const [branches, barbers, services, offers, logs, expenses, archives, daysOff, reqs, games, products, mismatches, redemptions, credits, moves] = await Promise.all([
+  const [branches, barbers, services, offers, logs, expenses, archives, daysOff, reqs, games, products, mismatches, redemptions, credits, moves, bonusRules, bonusPools, settings, complaints, reviews] = await Promise.all([
     db().from('branches').select('*').order('created_at'),
     db().from('barbers').select('*').eq('is_active', true).order('chair_number'), // pin_hash stripped below
     db().from('service_bubbles').select('*').order('sort_order'),
@@ -26,8 +26,22 @@ export const GET = handler(async () => {
     // migration 013: open credits ("نوار") of every barber + products wallets
     db().from('transactions').select('id,barber_id,branch_id,client_name,credit_phone,final_price,description,business_date,created_at').eq('is_credit', true).is('credit_settled_at', null).order('created_at', { ascending: false }).limit(500),
     db().from('product_moves').select('*').order('created_at', { ascending: false }).limit(2000),
+    // rewards (hidden bonus) for the barbers panel + owner settings (migration 014)
+    db().from('barber_bonus_rules').select('*'),
+    db().from('barber_bonus_pools').select('barber_id,total_amount,distributed_amount').eq('pool_date', today()),
+    db().from('app_settings').select('key,value'),
+    // customer complaints (migration 015)
+    db().from('complaints').select('*, ticket:queue_tickets(client_phone,queue_number,ticket_code,service_date)').order('created_at', { ascending: false }).limit(300),
+    // reviews (المراجعات): rating + comment + what the customer said he paid
+    db().from('queue_tickets').select('id,barber_id,branch_id,client_name,client_phone,rating,feedback,paid_claim,paid_mismatch,service_date,finished_at').not('rating', 'is', null).order('finished_at', { ascending: false, nullsFirst: false }).limit(200),
   ]);
   const opt = <T,>(r: { data: T[] | null; error: unknown }) => (r.error ? [] : (r.data ?? []));
+  // recorded price of each reviewed turn (to compare with what the customer said)
+  const revRows = opt(reviews) as { id: string }[];
+  const recorded = revRows.length
+    ? (opt(await db().from('transactions').select('ticket_id,final_price').in('ticket_id', revRows.map((r) => r.id))) as { ticket_id: string; final_price: number }[])
+    : [];
+  const priceOf = Object.fromEntries(recorded.map((x) => [x.ticket_id, Number(x.final_price)]));
   const br = must(branches) as Branch[];
   const bb = (must(barbers) as (Barber & { pin_hash?: string })[]).map(({ pin_hash: _p, ...b }) => (void _p, b as Barber));
 
@@ -55,7 +69,12 @@ export const GET = handler(async () => {
     redemptions: opt(redemptions),
     loyaltyReady: !games.error,
     credits: opt(credits),
+    bonusRules: opt(bonusRules),
+    bonusPools: opt(bonusPools),
+    settings: Object.fromEntries(opt(settings as { data: { key: string; value: unknown }[] | null; error: unknown }).map((s) => [s.key, s.value])),
     productMoves: moves.error ? null : opt(moves),
+    complaints: complaints.error ? null : opt(complaints),
+    reviews: (revRows as Record<string, unknown>[]).map((r) => ({ ...r, recorded: priceOf[r.id as string] ?? null })),
     live,
   });
 });
