@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TopBar } from '@/components/TopBar';
 import { usePrefs } from '@/components/Providers';
 import { NetworkBanner } from '@/components/NetworkBanner';
@@ -31,6 +31,18 @@ export default function Home() {
   // barber / owner buttons only on a device where that space was already used (customers never see them)
   const [staff, setStaff] = useState<StaffRole[]>([]);
   useEffect(() => setStaff(staffDeviceRoles()), []);
+  // hidden staff entry: 20 taps on the scissors icon at the top reveal both spaces
+  // (a normal tap does nothing; taps more than 3 s apart start the count again)
+  const taps = useRef({ n: 0, at: 0 });
+  const secretTap = () => {
+    const now = Date.now();
+    taps.current = { n: now - taps.current.at > 3000 ? 1 : taps.current.n + 1, at: now };
+    if (taps.current.n >= 20) {
+      taps.current = { n: 0, at: 0 };
+      setStaff(['owner', 'barber']);
+      navigator.vibrate?.(40);
+    }
+  };
 
   return (
     <>
@@ -40,7 +52,13 @@ export default function Home() {
 
         <section className="mb-6 rounded-3xl bg-gradient-to-br from-zinc-900 to-zinc-800 p-6 text-white shadow-lg dark:from-zinc-900 dark:to-black">
           <div className="text-sm font-bold text-brand-400">{alamiConfig.brand.name}</div>
-          <h1 className="mt-2 flex items-center gap-3 text-3xl font-black"><Icon3D name="scissors" size="lg" />{alamiConfig.brand.nameAr}</h1>
+          <h1 className="mt-2 flex items-center gap-3 text-3xl font-black">
+            {/* same icon as before – no visible button; 20 taps open the staff choice */}
+            <span onClick={secretTap} className="select-none" style={{ WebkitTapHighlightColor: 'transparent' }}>
+              <Icon3D name="scissors" size="lg" />
+            </span>
+            {alamiConfig.brand.nameAr}
+          </h1>
           <p className="mt-2 text-zinc-300">{alamiConfig.brand.tagline[lang]}</p>
         </section>
 
@@ -93,13 +111,13 @@ export default function Home() {
               {staff.includes('barber') && (
                 <Link href="/barber" className="card flex flex-col items-center gap-2 text-center font-bold hover:border-brand-500">
                   <Icon3D name="scissors" tone="sky" />
-                  {t('barberSpace')}
+                  {t('staffBarber')}
                 </Link>
               )}
               {staff.includes('owner') && (
                 <Link href="/admin" className="card flex flex-col items-center gap-2 text-center font-bold hover:border-brand-500">
                   <Icon3D name="owner" tone="violet" />
-                  {t('ownerSpace')}
+                  {t('staffOwner')}
                 </Link>
               )}
             </div>

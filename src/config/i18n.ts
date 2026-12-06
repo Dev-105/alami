@@ -909,6 +909,8 @@ const errorDict = {
   netProfitMerged: { darja: 'الربح الصافي (مشروع واحد)', ar: 'الربح الصافي (مشروع موحد)' },
   unifiedProject: { darja: 'مشروع واحد · كاع الصالونات مجموعين', ar: 'مشروع موحد · جميع الصالونات معًا' },
   staffReturn: { darja: 'رجوع لفضاء الخدمة', ar: 'العودة إلى فضاء العمل' },
+  staffBarber: { darja: 'الحلاق', ar: 'الحلاق' },
+  staffOwner: { darja: 'المسؤول', ar: 'المسؤول' },
   progressCheck: { darja: 'كنتأكدو من المعلومات', ar: 'التحقق من المعلومات' },
   progressReserve: { darja: 'كنحجزو ليك البلاصة', ar: 'حجز مكانك' },
   progressTicket: { darja: 'كنوجدو التيكي', ar: 'تجهيز التذكرة' },
