@@ -18,7 +18,9 @@ import { BranchesPanel, BarbersPanel } from '@/components/admin/Staff';
 import { CatalogPanel } from '@/components/admin/Catalog';
 import { ExpensesPanel, LogsPanel } from '@/components/admin/Finance';
 import { ReportsPanel } from '@/components/admin/Reports';
-import { Icon3D } from '@/components/Icon';
+import { MORE_LOOK, MORE_TABS, MorePanel, SettingsPanel, type MoreTab } from '@/components/admin/More';
+import { FeedbackSection, unseenFeedback } from '@/components/admin/Feedback';
+import { Ico, Icon3D } from '@/components/Icon';
 import { NotifyPrompt } from '@/components/Notifications';
 import { PendingExports } from '@/components/admin/PendingExports';
 import { WorkModeButton } from '@/components/admin/WorkMode';
@@ -28,7 +30,7 @@ import { markStaffDevice } from '@/lib/staffAccess';
 import type { PushRole } from '@/lib/push';
 
 const OWNER_PUSH: PushRole = { role: 'owner' };
-const TAB_IDS = ['overview', 'barbers', 'branches', 'catalog', 'expenses', 'logs', 'reports'] as const;
+const TAB_IDS = ['overview', 'barbers', 'expenses', 'more', ...MORE_TABS] as const;
 type Tab = (typeof TAB_IDS)[number];
 
 export default function AdminDashboard() {
@@ -36,8 +38,6 @@ export default function AdminDashboard() {
   const { t, errText, toast } = usePrefs();
   const live = useLiveData<AdminData>('/api/admin/data', {
     snapshotKey: 'admin-data',
-    cooldownSec: alamiConfig.timing.ownerLockSeconds,
-    manualOnly: true, // no background / automatic fetching: owner taps refresh after the 20 s lock
   });
   useEffect(() => {
     if (live.data) markStaffDevice('owner'); // signed in on this device → home keeps a way back
@@ -45,16 +45,16 @@ export default function AdminDashboard() {
   const inflight = useRef(new Set<string>());
   useStaffSounds(); // owner = staff: preload + cache transaction sounds
   const [tab, setTab] = useHashTab<Tab>(TAB_IDS, 'overview');
+  // four big buttons; what is not needed every day lives behind «more»
+  const inMore = (MORE_TABS as readonly string[]).includes(tab) ? (tab as MoreTab) : null;
+  const unseen = live.data && tab !== 'feedback' ? unseenFeedback(live.data) : 0;
   const nav: NavItem<Tab>[] = [
-    { id: 'overview', icon: 'chart', tone: 'amber', label: t('overview') },
-    { id: 'barbers', icon: 'scissors', tone: 'sky', label: t('barbers') },
-    { id: 'branches', icon: 'home', tone: 'green', label: t('branches') },
-    { id: 'catalog', icon: 'gift', tone: 'violet', label: t('catalog') },
+    { id: 'overview', icon: 'home', tone: 'amber', label: t('today') },
+    { id: 'barbers', icon: 'scissors', tone: 'sky', label: t('barbers'), badge: live.data?.handovers?.length },
     { id: 'expenses', icon: 'cart', tone: 'red', label: t('expenses') },
-    { id: 'logs', icon: 'logs', tone: 'blue', label: t('logs') },
-    { id: 'reports', icon: 'folder', tone: 'zinc', label: t('reports') },
+    { id: 'more', icon: 'grid', tone: 'zinc', label: t('moreTab'), badge: unseen },
   ];
-  const current = nav.find((x) => x.id === tab) ?? nav[0];
+  const current = inMore ? { ...MORE_LOOK[inMore], label: t(MORE_LOOK[inMore].title) } : (nav.find((x) => x.id === tab) ?? nav[0]);
 
   // Coming back from a barber wallet → same tab (hash) and same scroll position.
   const hasData = !!live.data;
@@ -100,14 +100,20 @@ export default function AdminDashboard() {
         <WorkModeButton data={live.data ?? null} />
       </TopBar>
       <main className="mx-auto max-w-5xl space-y-4 px-4 pb-28 pt-4">
-        <NetworkBanner variant="staff" offline={live.offline} fromCache={live.fromCache} onRetry={live.refresh} cooldownLeft={live.cooldownLeft} />
+        <NetworkBanner variant="staff" offline={live.offline} fromCache={live.fromCache} onRetry={live.refresh} />
         {/* Reminder at the very top: past days whose Excel report was never downloaded */}
-        {live.data && <PendingExports data={live.data} />}
+        {live.data && (tab === 'overview' || tab === 'reports') && <PendingExports data={live.data} />}
         <NotifyPrompt target={OWNER_PUSH} />
         {/* Section title (navigation lives in the bottom bar) */}
         <div className="flex items-center gap-3">
-          <Icon3D name={current.icon} tone={current.tone} />
-          <h1 className="flex-1 text-xl font-black">{current.label}</h1>
+          {inMore ? (
+            <button onClick={() => setTab('more')} aria-label={t('back')} className="btn3d btn3d-soft grid h-12 w-12 shrink-0 place-items-center rounded-2xl">
+              <Ico name="back" size={22} />
+            </button>
+          ) : (
+            <Icon3D name={current.icon} tone={current.tone} />
+          )}
+          <h1 className="flex-1 text-2xl font-black">{current.label}</h1>
           <RefreshButton
             since={live.fetchedAt}
             onClick={() => {
@@ -118,21 +124,23 @@ export default function AdminDashboard() {
               window.dispatchEvent(new Event(OWNER_REFRESH_EVENT)); // stats panel refreshes with the same tap
               return live.refresh();
             }}
-            left={live.cooldownLeft}
             small
           />
         </div>
 
         {!d && (live.error && live.error.code !== 'UNAUTHORIZED' ? <Card className="text-red-600">{errText(live.error)}</Card> : <Spinner />)}
-        {d && tab === 'overview' && <Overview data={d} />}
+        {d && tab === 'overview' && <Overview data={d} go={setTab} />}
         {d && tab === 'barbers' && <BarbersPanel data={d} act={act} />}
         {d && tab === 'branches' && <BranchesPanel data={d} act={act} />}
         {d && tab === 'catalog' && <CatalogPanel data={d} act={act} />}
         {d && tab === 'expenses' && <ExpensesPanel data={d} act={act} />}
         {d && tab === 'logs' && <LogsPanel data={d} />}
         {d && tab === 'reports' && <ReportsPanel data={d} act={act} />}
+        {d && tab === 'more' && <MorePanel data={d} go={setTab} />}
+        {d && tab === 'feedback' && <FeedbackSection data={d} act={act} />}
+        {d && tab === 'settings' && <SettingsPanel data={d} act={act} />}
       </main>
-      <BottomNav items={nav} value={tab} onChange={setTab} />
+      <BottomNav items={nav} value={inMore ? 'more' : tab} onChange={setTab} />
     </>
   );
 }

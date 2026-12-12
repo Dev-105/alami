@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db, SetupError } from './supabase';
-import { getSession } from './session';
+import { getBankSession, getSession } from './session';
 
 export class HttpError extends Error {
   constructor(public status: number, public code: string, message?: string) {
@@ -22,6 +22,7 @@ const KNOWN_DB_CODES = [
   'ALREADY_PLAYED',
   'GAME_CLOSED',
   'GAME_NOT_STARTED',
+  'BARBER_NOT_FOUND',
 ];
 
 export function ok(data: unknown, init?: number) {
@@ -78,6 +79,22 @@ export async function requireBarber() {
   const b = data as { session_version: number; is_active: boolean; is_frozen: boolean } | null;
   if (!b || !b.is_active || b.is_frozen || (b.session_version ?? 1) !== (s.v ?? 1)) throw new HttpError(401, 'UNAUTHORIZED');
   return s.id;
+}
+
+/**
+ * Bank access: the bank's own sign-in (a salon session is not enough). Revoked by a new bank
+ * password or by the barber's PIN / QR change. The owner in work mode may look, never transfer.
+ */
+export async function requireBankCtx(): Promise<{ id: string; byOwner: boolean }> {
+  const s = await getBankSession();
+  if (s) {
+    const { data } = await db().from('barbers').select('*').eq('id', s.id).maybeSingle();
+    const b = data as { session_version: number; bank_version?: number; is_active: boolean; is_frozen: boolean } | null;
+    if (b && b.is_active && !b.is_frozen && (b.session_version ?? 1) === s.v && (b.bank_version ?? 1) === s.bv) return { id: s.id, byOwner: false };
+  }
+  const owner = await getSession();
+  if (owner?.role === 'admin' && owner.actAs) return requireBarberCtx();
+  throw new HttpError(401, 'UNAUTHORIZED');
 }
 
 export function str(v: unknown, max = 200): string {

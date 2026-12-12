@@ -13,7 +13,7 @@ export function ConsoleBrand() {
     if (printed || typeof window === 'undefined') return;
     printed = true;
     const tile =
-      'background:linear-gradient(145deg,#fde68a,#d97706);color:#18181b;font:800 20px "Segoe UI",Tahoma,sans-serif;padding:8px 14px;border-radius:10px 0 0 10px;';
+      'background:#d4a537;color:#18181b;font:800 20px "Segoe UI",Tahoma,sans-serif;padding:8px 14px;border-radius:10px 0 0 10px;';
     const name =
       'background:#18181b;color:#fafafa;font:800 20px "Segoe UI",Tahoma,sans-serif;padding:8px 14px;border-radius:0 10px 10px 0;';
     const sub = 'color:#a1a1aa;font:600 12px "Segoe UI",Tahoma,sans-serif;padding:6px 0;';

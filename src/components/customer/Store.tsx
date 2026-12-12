@@ -34,6 +34,8 @@ export function walletTicket(): string | null {
 
 export interface WalletData {
   ready: boolean;
+  /** points system switched off by the owner */
+  off?: boolean;
   hasPhone: boolean;
   coins: number | null;
   name?: string | null;
@@ -162,18 +164,18 @@ async function saveQrPng(code: string, title: string, lines: string[]) {
   c.height = H;
   const ctx = c.getContext('2d')!;
   const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#27272a');
-  g.addColorStop(1, '#09090b');
+  g.addColorStop(0, '#2b2924');
+  g.addColorStop(1, '#121110');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#f59e0b';
+  ctx.fillStyle = '#d4a537';
   ctx.fillRect(0, 0, W, 14);
   ctx.direction = 'rtl';
   ctx.textAlign = 'center';
   ctx.fillStyle = '#fafafa';
   ctx.font = '800 54px "Segoe UI", Tahoma, sans-serif';
   ctx.fillText('النوبة · Alami', W / 2, 100);
-  ctx.fillStyle = '#fbbf24';
+  ctx.fillStyle = '#e3bd52';
   ctx.font = '800 40px "Segoe UI", Tahoma, sans-serif';
   ctx.fillText(title, W / 2, 170);
   const q = document.createElement('canvas');
@@ -186,7 +188,7 @@ async function saveQrPng(code: string, title: string, lines: string[]) {
   lines.forEach((l, i) => ctx.fillText(l, W / 2, 780 + i * 48));
   ctx.direction = 'ltr';
   ctx.font = '800 44px ui-monospace, Consolas, monospace';
-  ctx.fillStyle = '#fbbf24';
+  ctx.fillStyle = '#e3bd52';
   ctx.fillText(code, W / 2, 940);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png');

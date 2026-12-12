@@ -13,7 +13,7 @@ import { alamiConfig } from '@/config/alami.config';
  *   (credential removed, API missing) the lock is dropped instead of blocking access.
  */
 
-export type LockScope = 'barber' | 'owner' | 'customer';
+export type LockScope = 'barber' | 'owner' | 'customer' | 'bank';
 
 interface LockState {
   credId: string; // base64url

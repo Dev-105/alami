@@ -1,8 +1,8 @@
 import { randomInt } from 'crypto';
 import { alamiConfig } from '@/config/alami.config';
-import { blocksFor, dayBounds, isDayOff } from '@/lib/schedule';
+import { barberDayOff, barberHours, blocksFor, dayBounds } from '@/lib/schedule';
 import { estimateQueue, nextStartFor, pushPastBlocks, type EstimateResult } from '@/lib/queue';
-import { addDays, businessDate, minutesOfDay, timeToMin } from '@/lib/time';
+import { addDays, businessDate, minutesOfDay, timeToMin, zonedTime } from '@/lib/time';
 import type {
   Barber,
   Block,
@@ -24,16 +24,21 @@ const MIN = 60_000;
 // All columns (so new ones like grace_minutes appear without code changes); secrets are stripped.
 const BARBER_COLS = '*';
 function publicBarber(row: Record<string, unknown>): Barber {
-  const { pin_hash: _p, login_token: _l, session_version: _s, ...rest } = row;
-  void _p;
-  void _l;
-  void _s;
+  const rest = { ...row };
+  for (const k of ['pin_hash', 'login_token', 'session_version', 'bank_login', 'bank_pin_hash', 'bank_version', 'bank_fails', 'bank_locked_until']) delete rest[k];
   return rest as unknown as Barber;
 }
 
 // Business day (rolls over at alamiConfig.businessDayStartsAt, not at midnight)
 export const today = () => businessDate();
 export const tomorrow = () => addDays(businessDate(), 1);
+
+/** Start of the running salon counter: the last 08:00 (barber workspace only, never the bank). */
+export function counterStart(now = Date.now()) {
+  const at = timeToMin(alamiConfig.payout.counterResetsAt);
+  const t = zonedTime(today(), at).getTime();
+  return now >= t ? t : zonedTime(addDays(today(), -1), at).getTime();
+}
 
 // ---------------------------------------------------------------------------
 // Loaders
@@ -139,16 +144,18 @@ export async function loadBarberDays(branch: Branch, barbers: Barber[], date: st
   const tickets = must(t) as QueueTicket[];
   const rules = must(r) as ScheduleRule[];
   const daysOff = must(d) as DayOff[];
-  const { openAt, closeAt } = dayBounds(branch, date);
   const now = Date.now();
 
   return barbers.map((barber) => {
     const bt = tickets.filter((x) => x.barber_id === barber.id);
     const br = rules.filter((x) => x.barber_id === barber.id);
     const bd = daysOff.filter((x) => x.barber_id === barber.id);
-    const blocks = blocksFor(br, branch, date);
+    // his own working hours (migration 016) or the salon's
+    const hours = barberHours(barber, branch, date);
+    const { openAt, closeAt } = dayBounds(hours, date);
+    const blocks = blocksFor(br, hours, date);
     const est = estimateQueue({ tickets: bt, now, openAt, closeAt, blocks });
-    return { barber, date, tickets: bt, rules: br, daysOff: bd, dayOff: isDayOff(bd, date), blocks, openAt, closeAt, est };
+    return { barber, date, tickets: bt, rules: br, daysOff: bd, dayOff: barberDayOff(barber, bd, date), blocks, openAt, closeAt, est };
   });
 }
 
@@ -185,6 +192,11 @@ export function barberVisibleOn(day: BarberDay, forBooking = false): boolean {
   if (!b.is_active || b.is_frozen || day.dayOff) return false;
   if (forBooking) return true;
   return b.is_present_today && b.chair_status !== 'closed';
+}
+
+/** Inside this barber's working hours right now? Outside them customers book tomorrow instead. */
+export function inWorkingHours(day: BarberDay, now = Date.now()): boolean {
+  return now >= day.openAt && now < day.closeAt;
 }
 
 /** Last instant a new client may START today (closing or away block minus buffer). */
@@ -394,7 +406,7 @@ export async function createTicket(input: CreateTicketInput) {
 
   const customer = await ensureCustomer(input.phone, input.name); // welcome coins on first visit
   // a game prize won without a turn waits on the customer → it comes with this ticket
-  const saved = customer ? await takeSavedReward(customer.id, input.rewardId) : null;
+  const saved = customer && (await getSetting('points_enabled')) !== false ? await takeSavedReward(customer.id, input.rewardId) : null;
 
   // ---- after-hours / full: a request awaiting approval (never a hard block)
   if (input.request && !input.slotAt) {
@@ -445,6 +457,7 @@ export async function createTicket(input: CreateTicketInput) {
   } else {
     if (!input.byStaff && !barberVisibleOn(day)) throw new HttpError(400, 'BARBER_UNAVAILABLE');
     if (day.dayOff && !input.byStaff) throw new HttpError(400, 'BARBER_UNAVAILABLE');
+    if (!input.byStaff && !inWorkingHours(day)) throw new HttpError(400, 'SHOP_CLOSED');
     start = nextStartFor(day.est.queueEndsAt, now, day.openAt, pd.duration, day.blocks);
     if (!input.byStaff && start >= intakeCutoff(day)) throw new HttpError(400, 'QUEUE_FULL');
   }
@@ -504,7 +517,7 @@ export function toPublicDay(day: BarberDay): PublicBarberDay {
     closeAt: day.closeAt,
     blocks: day.blocks,
     lastIntakeAt: intakeCutoff(day) - alamiConfig.timing.serviceDefaultMinutes * MIN,
-    acceptingToday: visible && nextFreeAt + alamiConfig.timing.serviceDefaultMinutes * MIN <= intakeCutoff(day),
+    acceptingToday: visible && inWorkingHours(day) && nextFreeAt + alamiConfig.timing.serviceDefaultMinutes * MIN <= intakeCutoff(day),
     queue: day.est.ordered.map((id) => {
       const t = day.tickets.find((x) => x.id === id)!;
       const e = day.est.estimates[id];
@@ -545,7 +558,8 @@ export function serveBlock(day: BarberDay, branch: Branch, kind: 'call' | 'walki
   void kind;
   const b = day.barber;
   if (b.is_frozen || !b.is_active) return 'FROZEN';
-  if (!branch.is_active || now < day.openAt) return 'SHOP_CLOSED';
+  // an early barber may start as soon as the salon or his own shift opens
+  if (!branch.is_active || now < Math.min(day.openAt, dayBounds(branch, day.date).openAt)) return 'SHOP_CLOSED';
   if (day.dayOff) return 'DAY_OFF';
   if (!b.is_present_today) return 'NOT_PRESENT';
   if (b.chair_status === 'on_break') return 'ON_BREAK';

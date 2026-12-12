@@ -9,6 +9,7 @@ import {
   BoxArrowLeft,
   BoxArrowRight,
   GearFill,
+  GridFill,
   PhoneFill,
   PieChartFill,
   Speedometer2,
@@ -33,6 +34,7 @@ import {
   ExclamationTriangleFill,
   EyeSlashFill,
   EyeFill,
+  Clipboard,
   FileEarmarkExcelFill,
   Fire,
   FolderFill,
@@ -151,8 +153,11 @@ export const ICONS = {
   sun: SunFill,
   hidden: EyeSlashFill,
   eye: EyeFill,
+  eyeOff: EyeSlashFill,
+  copy: Clipboard,
   language: Translate,
   gear: GearFill,
+  grid: GridFill,
   logout: BoxArrowRight,
   phone: PhoneFill,
   pie: PieChartFill,
@@ -219,7 +224,7 @@ export function Icon3D({
   const dims = { xs: ['h-6 w-6 rounded-lg', 12], sm: ['h-8 w-8 rounded-xl', 15], md: ['h-11 w-11 rounded-2xl', 20], lg: ['h-14 w-14 rounded-2xl', 26], xl: ['h-20 w-20 rounded-3xl', 38] }[size] as [string, number];
   return (
     <span className={cx('icon3d', `icon3d-${tone}`, dims[0], className)} aria-hidden>
-      <C size={dims[1]} className="icon3d-glyph" />
+      <C size={dims[1]} />
     </span>
   );
 }

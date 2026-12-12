@@ -1,6 +1,7 @@
 import { handler, HttpError, ok, str } from '@/lib/server/http';
 import { db } from '@/lib/server/supabase';
 import { getBranchBySlug } from '@/lib/server/data';
+import { getFeatures } from '@/lib/server/features';
 import { gamesFor, playGame } from '@/lib/server/games';
 import { ensureCustomer, findCustomer, normPhone } from '@/lib/server/loyalty';
 import { assertNotBlocked, clientNet } from '@/lib/server/abuse';
@@ -16,6 +17,10 @@ export const dynamic = 'force-dynamic';
  */
 export const POST = handler(async (req: Request) => {
   const body = await req.json().catch(() => ({}));
+  if (!(await getFeatures()).points) {
+    if (body.action === 'play') throw new HttpError(403, 'POINTS_OFF');
+    return ok({ games: [], saved: [], known: false, coins: null });
+  }
   const branch = await getBranchBySlug(str(body.slug, 40));
   const deviceId = /^[a-zA-Z0-9-]{8,64}$/.test(str(body.deviceId, 64)) ? str(body.deviceId, 64) : null;
   const phone = str(body.phone, 20);

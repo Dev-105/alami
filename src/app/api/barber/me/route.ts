@@ -1,6 +1,10 @@
 import { handler, ok, requireBarberCtx } from '@/lib/server/http';
+import { after } from 'next/server';
+import { sweep } from '@/lib/server/autoflow';
+import { getFeatures } from '@/lib/server/features';
+import { punctuality, todayAttendance } from '@/lib/server/attendance';
 import { db, must } from '@/lib/server/supabase';
-import { getBarber, getBranch, getBranchCatalog, intakeCutoff, loadBarberDay, queueHead, serveBlock, today, tomorrow, toPublicDay } from '@/lib/server/data';
+import { counterStart, getBarber, getBranch, getBranchCatalog, intakeCutoff, loadBarberDay, queueHead, serveBlock, today, tomorrow, toPublicDay } from '@/lib/server/data';
 import { offerActiveAt, offerValidOn } from '@/lib/schedule';
 import { minutesOfDay } from '@/lib/time';
 import { alamiConfig } from '@/config/alami.config';
@@ -18,7 +22,16 @@ export const GET = handler(async () => {
   const barber = await getBarber(id);
   const branch = await getBranch(barber.branch_id);
   const date = today();
-  const [day, tmr, reqs, catalog, txs, expenses, ledger, credits, moves] = await Promise.all([
+  after(() => sweep());
+  const [features, att, closedByApp] = await Promise.all([
+    getFeatures(),
+    todayAttendance(id),
+    db().from('queue_tickets').select('id,client_name,queue_number,status,expected_price').eq('barber_id', id).eq('service_date', date).eq('auto_closed', true).in('status', ['no_show', 'done']),
+  ]);
+  const since = counterStart();
+  const [dayMoves, day, tmr, reqs, catalog, txs, expenses, ledger, credits, moves] = await Promise.all([
+    // what he earned since 08:00 (transfers, payouts and savings are bank matters)
+    db().from('bank_movements').select('amount').eq('barber_id', id).gte('created_at', new Date(since).toISOString()).in('type', ['commission', 'price_edit', 'credit_hold', 'credit_paid', 'bonus', 'early_bonus', 'late_hold', 'late_refund']),
     loadBarberDay(barber, branch, date),
     loadBarberDay(barber, branch, tomorrow()),
     db().from('queue_tickets').select('*').eq('barber_id', id).eq('status', 'requested').gte('service_date', date).order('created_at'),
@@ -73,9 +86,25 @@ export const GET = handler(async () => {
     serverNow: Date.now(),
     /** true = the owner is working as this barber (owner work mode). */
     ownerMode: byOwner,
+    features,
+    attendance: features.attendance
+      ? {
+          today: att ? { kind: att.kind, minutes: att.minutes, amount: Number(att.amount), refunded: !!att.refunded_at, refundAt: att.refund_due_at } : null,
+          startAt: day.openAt,
+          // before he checks in: would it be early / on time / late right now?
+          now: punctuality(Date.now(), day.openAt),
+          canCheckIn: !att && !day.dayOff && Date.now() >= day.openAt - alamiConfig.attendance.checkInOpensHours * 3_600_000 && Date.now() < day.closeAt,
+        }
+      : null,
+    /** turns closed by the app today (forgotten "بدا" / "سالا") */
+    autoClosed: closedByApp.error ? [] : closedByApp.data,
     graceMinutes: barber.grace_minutes ?? alamiConfig.timing.graceMinutes,
     graceOptions: alamiConfig.timing.graceOptions,
     barber: publicBarber,
+    /** today's counter: back to 0 at 08:00, whatever is still in the bank */
+    counter: dayMoves.error
+      ? null
+      : { since, amount: Math.round((dayMoves.data as { amount: number }[]).reduce((a, m) => a + Number(m.amount), 0) * 100) / 100, mode: barber.payout_mode ?? 'daily' },
     branch: { id: branch.id, name: branch.name, slug: branch.slug, open_time: branch.open_time, close_time: branch.close_time },
     day: pub,
     tickets: day.tickets,

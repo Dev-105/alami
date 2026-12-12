@@ -19,14 +19,14 @@ export interface PosterInfo {
 
 const FONT = '"Segoe UI", Tahoma, "Noto Sans Arabic", "Noto Naskh Arabic", "Geeza Pro", Arial, sans-serif';
 const C = {
-  ink: '#18181b',
-  night: '#09090b',
-  amber: '#f59e0b',
-  amberLight: '#fde68a',
-  amberDark: '#b45309',
+  ink: '#1c1b18',
+  night: '#000000',
+  amber: '#d4a537',
+  amberLight: '#f0d27a',
+  amberDark: '#7d5d12',
   muted: '#52525b',
   paper: '#ffffff',
-  soft: '#fef3c7',
+  soft: '#faf3dc',
 };
 
 const TEXT: Record<Lang, Record<string, string>> = {
@@ -92,7 +92,7 @@ export async function renderPoster(canvas: HTMLCanvasElement, info: PosterInfo) 
   const ctx = canvas.getContext('2d')!;
   const t = TEXT[info.lang];
   const cx = W / 2;
-  const [logo, QRCode] = await Promise.all([loadImage('/icons/icon-512.png'), import('qrcode')]);
+  const [logo, mark, QRCode] = await Promise.all([loadImage('/icons/logo-512.png'), loadImage('/icons/mark.png'), import('qrcode')]);
 
   // ---------- paper
   ctx.fillStyle = C.paper;
@@ -101,13 +101,13 @@ export async function renderPoster(canvas: HTMLCanvasElement, info: PosterInfo) 
   // ---------- header band (dark, amber glow)
   const HEADER = 1060;
   let g = ctx.createLinearGradient(0, 0, W, HEADER);
-  g.addColorStop(0, '#27272a');
+  g.addColorStop(0, '#141310');
   g.addColorStop(1, C.night);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, HEADER);
   const glow = ctx.createRadialGradient(W * 0.85, 0, 50, W * 0.85, 0, 1500);
-  glow.addColorStop(0, 'rgba(245,158,11,0.35)');
-  glow.addColorStop(1, 'rgba(245,158,11,0)');
+  glow.addColorStop(0, 'rgba(212,165,55,0.35)');
+  glow.addColorStop(1, 'rgba(212,165,55,0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, HEADER);
 
@@ -127,31 +127,11 @@ export async function renderPoster(canvas: HTMLCanvasElement, info: PosterInfo) 
   }
   ctx.restore();
 
-  // 3D logo tile
-  const TILE = 340;
-  const tx = cx - TILE / 2;
-  const ty = 120;
+  // the shop's logo (its own black melts into the header)
   ctx.save();
-  ctx.shadowColor = 'rgba(217,119,6,0.6)';
-  ctx.shadowBlur = 70;
-  ctx.shadowOffsetY = 26;
-  g = ctx.createLinearGradient(tx, ty, tx + TILE, ty + TILE);
-  g.addColorStop(0, C.amberLight);
-  g.addColorStop(1, '#d97706');
-  ctx.fillStyle = g;
-  roundRect(ctx, tx, ty, TILE, TILE, 84);
-  ctx.fill();
+  ctx.globalCompositeOperation = 'lighten';
+  ctx.drawImage(logo, cx - 290, 20, 580, 580);
   ctx.restore();
-  ctx.save();
-  roundRect(ctx, tx + 14, ty + 12, TILE - 28, TILE / 2 - 12, 70);
-  ctx.clip();
-  g = ctx.createLinearGradient(0, ty, 0, ty + TILE / 2);
-  g.addColorStop(0, 'rgba(255,255,255,0.55)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(tx, ty, TILE, TILE / 2);
-  ctx.restore();
-  ctx.drawImage(logo, tx + 60, ty + 60, TILE - 120, TILE - 120);
 
   // brand
   fitText(ctx, 'النوبة', cx, 760, W - 400, 270, 800, '#fafafa');
@@ -198,7 +178,7 @@ export async function renderPoster(canvas: HTMLCanvasElement, info: PosterInfo) 
   ctx.fillStyle = C.paper;
   roundRect(ctx, cx - BADGE / 2 - 18, qy + QR / 2 - BADGE / 2 - 18, BADGE + 36, BADGE + 36, 50);
   ctx.fill();
-  ctx.drawImage(logo, cx - BADGE / 2, qy + QR / 2 - BADGE / 2, BADGE, BADGE);
+  ctx.drawImage(mark, cx - BADGE / 2, qy + QR / 2 - BADGE / 2, BADGE, BADGE);
 
   // "scan" pill on the top edge of the frame
   ctx.font = `800 78px ${FONT}`;

@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { usePrefs } from '@/components/Providers';
-import { ActionButton, Badge, Button, Card, Field, Input, Modal, Select } from '@/components/ui';
+import { ActionButton, Badge, Button, Card, Field, Fold, Input, Modal, Select } from '@/components/ui';
 import { cx, money, sum } from '@/lib/format';
 import { fmtDateTime } from '@/lib/time';
 import { alamiConfig } from '@/config/alami.config';
@@ -29,6 +29,7 @@ export function ExpensesPanel({ data, act }: { data: AdminData; act: Act }) {
   const { t, ask } = usePrefs();
   const names = nameMaps(data);
   const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
   const [pBranch, setPBranch] = useState(data.branches[0]?.id ?? '');
   const pMoves = (data.productMoves ?? []).filter((m) => m.branch_id === pBranch);
   const pBalance = Math.round(pMoves.filter((m) => !m.deleted_at).reduce((a, m) => a + (m.kind === 'sale' ? 1 : -1) * Number(m.amount), 0) * 100) / 100;
@@ -36,8 +37,69 @@ export function ExpensesPanel({ data, act }: { data: AdminData; act: Act }) {
 
   return (
     <div className="space-y-3">
+      <Button size="lg" className="w-full" onClick={() => setOpen(true)}>
+        <Ico name="plus" /> {t('addExpense')}
+      </Button>
+      {pendingPocket.length > 0 && (
+        <p className="rounded-2xl bg-amber-100 p-3 text-base font-bold text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+          {t('pocketOwed')}: <span className="num">{money(sum(pendingPocket, (x) => x.amount))}</span>
+        </p>
+      )}
+      <Card>
+        <div className="flex items-center justify-between gap-3 text-lg font-extrabold">
+          <h2>{t('expenses')}</h2>
+          <span className="num text-red-600 dark:text-red-400">{money(sum(data.expenses.filter((x) => !x.deleted_at), (x) => x.amount))}</span>
+        </div>
+        {data.expenses.length === 0 && <p className="py-6 text-center text-zinc-500">{t('nothingYet')}</p>}
+        <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
+          {(all ? data.expenses : data.expenses.slice(0, 12)).map((e) => (
+            // Deleted: faded, kept only for inspection – never part of any total
+            <li key={e.id} className={cx('py-3', e.deleted_at && 'opacity-50')} title={e.deleted_at ? t('deletedNotCounted') : undefined}>
+              <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className={cx('text-base font-bold', e.deleted_at && 'line-through')}>{e.description}</div>
+                  <div className="text-sm text-zinc-500">
+                    <span className="num">{e.expense_date}</span> · {t(catKey[e.category] ?? 'catOther')} · {t(paidKey[e.paid_by])}
+                    {e.barber_id && ` · ${names.barber[e.barber_id] ?? ''}`}
+                    {data.branches.length > 1 && ` · ${e.is_shared ? t('allSalons') : names.branch[e.branch_id]}`}
+                  </div>
+                  {e.deleted_at && <Badge tone="red">{t('deletedTag')}</Badge>}
+                  {!e.deleted_at && e.paid_by === 'barber_pocket' && e.reimbursed && <Badge tone="green"><Ico name="check" size={12} /> {t('reimbursed')}</Badge>}
+                </div>
+                <span className="num text-lg font-black">{money(e.amount)}</span>
+                {!e.deleted_at && (
+                  <ActionButton
+                    iconOnly
+                    aria-label={t('delete')}
+                    className="grid h-11 w-11 place-items-center text-red-600"
+                    onClick={async () => (await ask({ message: `${e.description} · ${money(e.amount)} — ${t('confirmDelete')}`, danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_expense', id: e.id }).catch(() => null)}
+                  >
+                    <Ico name="trash" />
+                  </ActionButton>
+                )}
+              </div>
+              {/* paid from the barber's pocket: give it back, in cash or in his bank */}
+              {!e.deleted_at && e.paid_by === 'barber_pocket' && !e.reimbursed && (
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <Button variant="soft" onClick={() => act({ type: 'reimburse_expense', id: e.id, toWallet: false }).catch(() => null)}>
+                    <Ico name="cash" /> {t('reimburseCash')}
+                  </Button>
+                  <Button variant="soft" onClick={() => act({ type: 'reimburse_expense', id: e.id, toWallet: true }).then(() => playSound('cash')).catch(() => null)}>
+                    <Ico name="plus" /> {t('reimburseToWallet')}
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+        {!all && data.expenses.length > 12 && (
+          <Button variant="ghost" className="mt-2 w-full" onClick={() => setAll(true)}>
+            {t('showAll')} (<span className="num">{data.expenses.length}</span>)
+          </Button>
+        )}
+      </Card>
       {/* credits ("نوار") of every barber: not collected until settled */}
-      {data.credits && (
+      {data.credits && data.credits.length > 0 && (
         <CreditsCard
           rows={data.credits}
           barberName={(id) => names.barber[id] ?? '—'}
@@ -46,6 +108,7 @@ export function ExpensesPanel({ data, act }: { data: AdminData; act: Act }) {
       )}
       {/* products wallet per salon (independent of the expenses below) */}
       {data.productMoves && (
+        <Fold icon="bag" tone="amber" title={t('productsWallet')} note={money(pBalance)}>
         <ProductsWallet
           balance={pBalance}
           moves={pMoves}
@@ -55,73 +118,8 @@ export function ExpensesPanel({ data, act }: { data: AdminData; act: Act }) {
           onMove={(body) => act({ type: 'product_move', branchId: pBranch, ...body })}
           onDelete={(id) => act({ type: 'delete_product_move', id })}
         />
+        </Fold>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={() => setOpen(true)}><Ico name="plus" /> {t('addExpense')}</Button>
-        <Badge tone="red">
-          {t('total')}: <span className="num">{money(sum(data.expenses.filter((x) => !x.deleted_at), (x) => x.amount))}</span>
-        </Badge>
-        {pendingPocket.length > 0 && (
-          <Badge tone="violet">
-            {t('paidBarberPocket')} · {t('pending')}: {money(sum(pendingPocket, (x) => x.amount))}
-          </Badge>
-        )}
-      </div>
-      <Card className="overflow-x-auto p-0">
-        <table className="w-full text-sm">
-          <thead className="text-zinc-500">
-            <tr>
-              <th className="p-2 text-start">{t('date')}</th>
-              <th className="p-2 text-start">{t('description')}</th>
-              <th className="p-2">{t('category')}</th>
-              <th className="p-2">{t('paidBy')}</th>
-              <th className="p-2">{t('amount')}</th>
-              <th className="p-2" />
-            </tr>
-          </thead>
-          <tbody>
-            {data.expenses.map((e) => (
-              // Deleted: whole row faded, kept only for inspection – never part of any total
-              <tr key={e.id} className={cx('border-t border-zinc-200 dark:border-zinc-800', e.deleted_at && 'opacity-35')} title={e.deleted_at ? t('deletedNotCounted') : undefined}>
-                <td className="num p-2">{e.expense_date}</td>
-                <td className="p-2">
-                  <div className={cx('font-bold', e.deleted_at && 'line-through')}>
-                    {e.description} {e.deleted_at && <Badge tone="red">{t('deletedTag')}</Badge>}
-                  </div>
-                  <div className="text-xs text-zinc-500">
-                    {e.is_shared ? t('allSalons') : names.branch[e.branch_id]} {e.barber_id && `· ${names.barber[e.barber_id] ?? ''}`}
-                  </div>
-                </td>
-                <td className="p-2 text-center">
-                  <Badge>{t(catKey[e.category] ?? 'catOther')}</Badge>
-                </td>
-                <td className="p-2 text-center">
-                  <Badge tone={e.paid_by === 'barber_pocket' ? 'violet' : 'zinc'}>{t(paidKey[e.paid_by])}</Badge>
-                </td>
-                <td className="num p-2 text-center font-black">{money(e.amount)}</td>
-                <td className="whitespace-nowrap p-2 text-end">
-                  {!e.deleted_at && e.paid_by === 'barber_pocket' &&
-                    (e.reimbursed ? (
-                      <Badge tone="green"><Ico name="check" size={12} /> {t('reimbursed')}</Badge>
-                    ) : (
-                      <span className="inline-flex gap-1">
-                        <Button size="sm" variant="soft" onClick={() => act({ type: 'reimburse_expense', id: e.id, toWallet: true }).then(() => playSound('cash')).catch(() => null)}>
-                          <Ico name="wallet" /> {t('reimburseToWallet')}
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => act({ type: 'reimburse_expense', id: e.id, toWallet: false }).catch(() => null)}>
-                          <Ico name="cash" /> {t('reimburseCash')}
-                        </Button>
-                      </span>
-                    ))}
-                  {!e.deleted_at && <ActionButton iconOnly className="ms-2 text-red-600" onClick={async () => (await ask({ message: `${e.description} · ${money(e.amount)} — ${t('confirmDelete')}`, danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_expense', id: e.id }).catch(() => null)}>
-                    <Ico name="x" />
-                  </ActionButton>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
       {open && <ExpenseModal data={data} onClose={() => setOpen(false)} act={act} />}
     </div>
   );

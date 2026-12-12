@@ -126,7 +126,7 @@ export function useStaffSounds() {
 export function soundForMovement(type: string, amount: number): Sound | null {
   if (type === 'rollover_save') return null; // moving to savings is neither earning nor loss
   if (type === 'deduction') return 'discount';
-  if (type === 'full_payout' || type === 'partial_payout') return 'cash'; // owner hands money to the barber
+  if (type === 'full_payout' || type === 'partial_payout' || type === 'owner_handover') return 'cash'; // owner hands money to the barber
   if (type === 'price_edit') return amount < 0 ? 'discount' : 'cash';
   return amount < 0 ? 'discount' : amount > 0 ? 'cash' : null;
 }

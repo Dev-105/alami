@@ -8,22 +8,21 @@ import {
   createTicket,
   getBarber,
   getBranch,
-  getBranchCatalog,
   loadBarberDay,
-  priceAndDuration,
   recalcBarber,
   today,
   tomorrow,
   approveRequest,
   rejectRequest,
 } from '@/lib/server/data';
-import { addDays, timeToMin, zonedTime } from '@/lib/time';
+import { barberFrame, barberHours, dayBounds, insideFrame } from '@/lib/schedule';
+import { addDays, dowOf, timeToMin, zonedTime } from '@/lib/time';
 import { alamiConfig } from '@/config/alami.config';
-import { messages, notify, ticketUrl } from '@/lib/server/push';
+import { messages, notify, pushConfigured, ticketUrl } from '@/lib/server/push';
 import { notifyQueueProgress } from '@/lib/server/pushEvents';
-import type { QueueTicket, Transaction } from '@/lib/types';
-import { prizeMath } from '@/lib/prize';
-import { applyCoins, ensureCustomer } from '@/lib/server/loyalty';
+import type { DayHours, QueueTicket, Transaction } from '@/lib/types';
+import { completeTicket } from '@/lib/server/complete';
+import { checkIn, refundLate } from '@/lib/server/attendance';
 import { settleCredit } from '@/lib/server/credit';
 
 export const dynamic = 'force-dynamic';
@@ -67,7 +66,11 @@ export const POST = handler(async (req: Request) => {
         .update(status === 'available' ? { chair_status: status, is_present_today: true } : { chair_status: status })
         .eq('id', barberId);
       // Closing the chair → whatever is left of today's hidden bonus pool is added to the last service.
-      if (status === 'closed') await db().rpc('flush_bonus_pool', { p_barber_id: barberId, p_date: today() });
+      if (status === 'closed') {
+        await db().rpc('flush_bonus_pool', { p_barber_id: barberId, p_date: today() });
+        await refundLate(barberId, true); // end of his day: the late hold goes back
+      }
+      if (status === 'available' && !byOwner) await checkIn(barberId);
       return ok({ ok: true });
     }
     case 'set_grace': {
@@ -88,6 +91,7 @@ export const POST = handler(async (req: Request) => {
         await db().from('barbers').update({ is_present_today: false, chair_status: 'closed' }).eq('id', barberId);
       } else {
         await db().from('barbers').update({ is_present_today: true }).eq('id', barberId);
+        if (!byOwner) await checkIn(barberId);
       }
       return ok({ ok: true });
     }
@@ -101,6 +105,7 @@ export const POST = handler(async (req: Request) => {
       if (head.status === 'called') throw new HttpError(409, 'ALREADY_CALLED');
       // The barber's chosen grace is frozen on this call; expiry then runs by itself.
       const grace = day.barber.grace_minutes ?? alamiConfig.timing.graceMinutes;
+      if (!byOwner) await checkIn(barberId); // first action of the day counts as arriving
       const upd = await db().from('queue_tickets').update({ status: 'called', called_at: now, grace_minutes: grace }).eq('id', head.id);
       if (upd.error) await db().from('queue_tickets').update({ status: 'called', called_at: now }).eq('id', head.id); // before migration 004
       await recalcBarber(barberId);
@@ -114,6 +119,7 @@ export const POST = handler(async (req: Request) => {
       const head = queueHead(day);
       // Only the client at the head of the line can be started – no skipping ahead.
       if (!head || head.id !== str(body.ticketId, 64)) throw new HttpError(409, 'NOT_NEXT_IN_LINE');
+      if (!byOwner) await checkIn(barberId);
       await db().from('queue_tickets').update({ status: 'in_service', started_at: now, called_at: head.called_at ?? now }).eq('id', head.id);
       await recalcBarber(barberId);
       await notifyQueueProgress(barberId);
@@ -141,86 +147,49 @@ export const POST = handler(async (req: Request) => {
     }
     case 'complete': {
       const t = await ownTicket(barberId, str(body.ticketId, 64));
-      const { services, offers } = await getBranchCatalog(t.branch_id);
-      const serviceIds: string[] = Array.isArray(body.serviceIds) ? body.serviceIds.map((x: unknown) => str(x, 64)) : t.service_ids;
-      const offerId = body.offerId === undefined ? t.offer_id : str(body.offerId, 64) || null;
-      const pd = priceAndDuration(serviceIds, offerId, services, offers);
-      const collected = numv(body.finalPrice);
-      // Barbers no longer enter tips; the owner's hidden bonus pool is applied in SQL.
-      if (!Number.isFinite(collected) || collected < 0) throw new HttpError(400, 'INVALID_AMOUNT');
-      // A game prize applied at the chair: the customer pays less (`collected`), the service is
-      // recorded at full value (commission unchanged) and the gift's worth goes to expenses.
-      const prize = body.prizeApplied ? (t.game_reward ?? null) : null;
-      // credit ("نوار"): the customer pays later – check the columns exist BEFORE completing
-      const credit = body.credit === true;
-      if (credit) {
-        const probe = await db().from('transactions').select('is_credit').limit(1);
-        if (probe.error) throw new HttpError(503, 'MIGRATION_013_REQUIRED');
-        const probe15 = await db().from('transactions').select('credit_held').limit(1);
-        if (probe15.error) throw new HttpError(503, 'MIGRATION_015_REQUIRED');
-      }
-      const pm = prizeMath(prize, pd.price);
-      const finalPrice = Math.round((collected + (pm?.addBack ?? 0)) * 100) / 100;
-      const txId = must(
-        await db().rpc('complete_ticket', {
-          p_ticket_id: t.id,
-          p_service_ids: pd.serviceIds,
-          p_offer_id: pd.offer?.id ?? null,
-          p_description: pd.description || '—',
-          p_expected: pd.price,
-          p_final: finalPrice,
-          p_baksheesh: 0,
-          p_reason: str(body.reason, 300) || null,
-          p_tip_to_wallet: alamiConfig.money.baksheeshToWallet,
-        }),
+      const { txId } = await completeTicket(t, {
+        serviceIds: Array.isArray(body.serviceIds) ? body.serviceIds.map((x: unknown) => str(x, 64)) : undefined,
+        offerId: body.offerId === undefined ? undefined : str(body.offerId, 64) || null,
+        collected: numv(body.finalPrice),
+        prizeApplied: !!body.prizeApplied,
+        credit: body.credit === true,
+        creditPhone: str(body.creditPhone, 20) || undefined,
+        reason: str(body.reason, 300) || null,
+        byOwner,
+      });
+      return ok({ ok: true, txId });
+    }
+    case 'remind': {
+      // "قرب دورك" alert to the customer's phone; at most one every 2 minutes per customer
+      const t = await ownTicket(barberId, str(body.ticketId, 64));
+      if (!['waiting', 'called'].includes(t.status)) throw new HttpError(400, 'TICKET_NOT_ACTIVE');
+      const subs = await db().from('push_subscriptions').select('id').eq('role', 'customer').eq('ticket_id', t.id).limit(1);
+      if (subs.error || !subs.data?.length || !pushConfigured()) return ok({ ok: true, sent: false }); // → WhatsApp / phone
+      const barber = await getBarber(barberId);
+      await notify({ ticketId: t.id }, { ...messages.reminder(t.queue_number, barber.display_name), url: ticketUrl(t.ticket_code) }, `remind:${t.id}:${Math.floor(Date.now() / 120_000)}`);
+      return ok({ ok: true, sent: true });
+    }
+    case 'restore_ticket': {
+      // taken out by the app while the customer is really here → back at the head of the line
+      const t = await ownTicket(barberId, str(body.ticketId, 64));
+      if (t.status !== 'no_show' || !t.auto_closed || t.service_date !== today()) throw new HttpError(400, 'TICKET_NOT_ACTIVE');
+      must(
+        await db()
+          .from('queue_tickets')
+          .update({ status: 'waiting', auto_closed: false, cancelled_at: null, called_at: null, base_estimated_at: now })
+          .eq('id', t.id)
+          .eq('status', 'no_show')
+          .select('id'),
       );
       await recalcBarber(barberId);
-      // +15 points after EVERY completed cut (on top of service and game points). A turn added by
-      // the barber with a phone but no customer yet gets its customer here, so no visit is missed.
-      if (alamiConfig.loyalty.visitCoins > 0) {
-        let customerId = t.customer_id ?? null;
-        if (!customerId && (t.client_phone || body.creditPhone)) {
-          const c = await ensureCustomer(t.client_phone || str(body.creditPhone, 20), t.client_name);
-          if (c) {
-            customerId = c.id;
-            await db().from('queue_tickets').update({ customer_id: c.id }).eq('id', t.id);
-          }
-        }
-        if (customerId) {
-          await applyCoins(customerId, alamiConfig.loyalty.visitCoins, 'visit', t.id, null).catch((e) => console.error('[alami] visit coins', e));
-        }
-      }
-      if (credit) {
-        must(
-          await db()
-            .from('transactions')
-            .update({ is_credit: true, credit_phone: str(body.creditPhone, 20) || t.client_phone || null })
-            .eq('id', String(txId))
-            .select('id'),
-        );
-        // credit ("نوار"): the barber gets nothing yet – his share is held until the credit is paid
-        must(await db().rpc('credit_hold', { p_tx: String(txId) }));
-      }
-      if (prize && pm && pm.worth > 0) {
-        const row = {
-          branch_id: t.branch_id,
-          barber_id: null,
-          description: `جائزة لعبة: ${prize.label} · ${t.client_name} (#${t.queue_number})`.slice(0, 120),
-          category: 'loyalty',
-          amount: pm.worth,
-          paid_by: 'owner',
-        };
-        let ins = await db().from('shop_expenses').insert({ ...row, created_by: 'owner' }).select('id').single();
-        if (ins.error && /created_by/.test(ins.error.message)) ins = await db().from('shop_expenses').insert(row).select('id').single();
-        if (ins.error) console.error('[alami] prize expense', ins.error.message);
-      }
-      if (finalPrice < pd.price) {
-        // owner sees discounts given at the chair
-        const barber = await getBarber(barberId);
-        if (!byOwner) await notify({ owner: true }, messages.ownerDiscount(barber.display_name, pd.price, finalPrice, str(body.reason, 300) || null), `discount:${txId}`);
-      }
-      await notifyQueueProgress(barberId);
-      return ok({ ok: true, txId });
+      return ok({ ok: true });
+    }
+    case 'check_in': {
+      const day = await myDay(barberId);
+      if (day.dayOff) throw new HttpError(409, 'DAY_OFF');
+      await db().from('barbers').update({ is_present_today: true, chair_status: 'available' }).eq('id', barberId);
+      if (!byOwner) await checkIn(barberId);
+      return ok({ ok: true });
     }
     // ---------------- credit ("نوار"): the barber marks HIS OWN credit as paid
     case 'settle_credit': {
@@ -333,6 +302,45 @@ export const POST = handler(async (req: Request) => {
       if (applyToday) await recalcBarber(barberId);
       return ok({ rule: row });
     }
+    case 'set_hours': {
+      // his own start / end for some weekdays, inside the owner's timeframe; starts tomorrow
+      const days = Array.isArray(body.days) ? [...new Set((body.days as unknown[]).map(Number))].filter((x) => Number.isInteger(x) && x >= 0 && x <= 6) : [];
+      const start = str(body.start, 5);
+      const end = str(body.end, 5);
+      const reset = body.reset === true;
+      if (!days.length || (!reset && (!TIME_RE.test(start) || !TIME_RE.test(end)))) throw new HttpError(400, 'BAD_REQUEST');
+      const barber = await getBarber(barberId);
+      const branch = await getBranch(barber.branch_id);
+      if (!reset && !insideFrame(start, end, barberFrame(barber, branch))) throw new HttpError(400, 'HOURS_OUTSIDE');
+      const cur = barber.day_hours ?? { days: {} };
+      const next: DayHours = { days: { ...cur.days } };
+      for (const x of days) {
+        if (reset) delete next.days[x];
+        else next.days[x] = [start, end];
+      }
+      // today stays as it was (customers are already waiting, punctuality already counts)
+      next.pin = cur.pin?.date === today() ? cur.pin : { date: today(), h: cur.days[dowOf(today())] ?? null };
+      // a customer already booked at a time he would no longer work
+      const booked = must(
+        await db().from('queue_tickets').select('service_date,requested_slot_at').eq('barber_id', barberId).eq('is_booking', true).gt('service_date', today()).in('status', ['waiting', 'called']),
+      ) as { service_date: string; requested_slot_at: string | null }[];
+      const fits = (b: typeof barber, date: string, at: number) => {
+        const { openAt, closeAt } = dayBounds(barberHours(b, branch, date), date);
+        return at >= openAt && at < closeAt;
+      };
+      if (
+        booked.some((x) => {
+          const at = new Date(x.requested_slot_at ?? 0).getTime();
+          return x.requested_slot_at && fits(barber, x.service_date, at) && !fits({ ...barber, day_hours: next }, x.service_date, at);
+        })
+      )
+        throw new HttpError(409, 'HOURS_BOOKED');
+      const r = await db().from('barbers').update({ day_hours: next }).eq('id', barberId).select('id');
+      if (r.error && /day_hours/.test(r.error.message)) throw new HttpError(503, 'MIGRATION_017_REQUIRED');
+      must(r);
+      await recalcBarber(barberId, tomorrow());
+      return ok({ ok: true });
+    }
     case 'delete_rule': {
       const id = str(body.ruleId, 64);
       const r = must(await db().from('barber_schedule_rules').select('*').eq('id', id).eq('barber_id', barberId).maybeSingle()) as {
@@ -363,6 +371,8 @@ export const POST = handler(async (req: Request) => {
     }
     case 'return_now': {
       const d = today();
+      // weekly day off: he works today only (migration 016 – ignored before it is run)
+      await db().from('barbers').update({ extra_work_date: d }).eq('id', barberId).not('work_days', 'is', null);
       const rows = must(
         await db().from('barber_days_off').select('*').eq('barber_id', barberId).lte('start_date', d).gte('end_date', d),
       ) as { id: string; start_date: string }[];

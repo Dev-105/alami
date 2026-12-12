@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { alamiConfig } from '@/config/alami.config';
 import { cx } from '@/lib/format';
 import { usePrefs } from './Providers';
+import { BrandMark } from './Brand';
 import { Ico } from './Icon';
 import { ActionButton } from './ui';
 import { NotificationSetting } from './Notifications';
@@ -52,20 +53,20 @@ export function TopBar({ title, children, onLogout, push, lockScope }: { title?:
   return (
     <header className="app-header sticky top-0 z-30 border-b border-zinc-200 bg-zinc-50/85 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/85">
       <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-3">
-        <Link href="/" className="flex items-center gap-2">
-          <img src="/icons/icon-192.png" alt="" className="h-8 w-8 rounded-lg shadow-md" />
+        <Link href="/" className="flex shrink-0 items-center gap-2">
+          <BrandMark className="w-10" />
           <span className="text-lg font-black leading-none">
             {alamiConfig.brand.nameAr}
             <span className="ms-1 text-xs font-bold text-brand-600 dark:text-brand-400">{alamiConfig.brand.name}</span>
           </span>
         </Link>
-        {title && <span className="truncate text-sm font-semibold text-zinc-500">· {title}</span>}
-        <div className="ms-auto flex items-center gap-1.5">
+        {title && <span className="min-w-0 truncate text-sm font-semibold text-zinc-500">· {title}</span>}
+        <div className="ms-auto flex shrink-0 items-center gap-1.5">
           {children}
           <div className="relative" ref={ref}>
             <button
               onClick={() => setOpen((o) => !o)}
-              className="btn3d btn3d-soft flex h-9 w-9 items-center justify-center rounded-xl"
+              className="btn3d btn3d-soft flex h-11 w-11 items-center justify-center rounded-xl"
               aria-label={t('settings')}
               aria-expanded={open}
             >

@@ -2,6 +2,7 @@ import { db } from './supabase';
 import { getBarber, getBranch, getBranchBarbers, getBranchCatalog, loadBarberDay, loadBarberDays, today, toPublicDay } from './data';
 import { alamiConfig } from '@/config/alami.config';
 import { gamesFor } from './games';
+import { getFeatures } from './features';
 import type { QueueTicket, StoreProduct } from '@/lib/types';
 
 /**
@@ -37,9 +38,10 @@ export async function ticketView(ticket: QueueTicket) {
 
   const offer = ticket.offer_id ? offers.find((o) => o.id === ticket.offer_id) : null;
 
+  const { points } = await getFeatures();
   // Coins, games and the points store (migration 009 – all optional)
   const [games, cust, prods, compl, visit] = await Promise.all([
-    gamesFor(branch.id, ticket),
+    points ? gamesFor(branch.id, ticket) : Promise.resolve([]),
     ticket.customer_id ? db().from('customers').select('coins').eq('id', ticket.customer_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
     db().from('store_products').select('*').eq('is_active', true).or(`branch_id.is.null,branch_id.eq.${branch.id}`).order('sort_order'),
     db().from('complaints').select('id,status').eq('ticket_id', ticket.id).limit(1),
@@ -55,14 +57,15 @@ export async function ticketView(ticket: QueueTicket) {
   return {
     loyalty: {
       hasPhone: !!ticket.client_phone,
-      coins: (cust.data as { coins: number } | null)?.coins ?? null,
-      products: prods.error ? [] : (prods.data as StoreProduct[]),
+      coins: points ? ((cust.data as { coins: number } | null)?.coins ?? null) : null,
+      products: prods.error || !points ? [] : (prods.data as StoreProduct[]),
       reward: ticket.game_reward ?? null,
       feedbackDone: ticket.rating != null || ticket.coins_awarded != null || !!ticket.paid_mismatch,
-      coinsAwarded: ticket.coins_awarded ?? null,
+      points,
+      coinsAwarded: points ? (ticket.coins_awarded ?? null) : null,
       paidMismatch: !!ticket.paid_mismatch,
       canFeedback: ticket.status === 'done' && !!tx,
-      visitCoins: ((visit.data ?? []) as { delta: number }[]).reduce((s, r) => s + Number(r.delta), 0),
+      visitCoins: !points ? 0 : ((visit.data ?? []) as { delta: number }[]).reduce((s, r) => s + Number(r.delta), 0),
     },
     games,
     // complaint ("réclamation"): null when migration 015 is not run

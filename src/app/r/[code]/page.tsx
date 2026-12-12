@@ -133,7 +133,7 @@ function NotFound404({ used, doneAt, product }: { used?: boolean; doneAt?: strin
   const { t } = usePrefs();
   return (
     <Card className="anim-in space-y-3 py-8 text-center">
-      <div className="num bg-gradient-to-b from-amber-300 to-orange-600 bg-clip-text text-7xl font-black text-transparent">404</div>
+      <div className="num bg-gradient-to-b from-amber-300 to-amber-600 bg-clip-text text-7xl font-black text-transparent">404</div>
       <div className="text-xl font-black">{used ? t('alreadyUsed404') : t('notFound404')}</div>
       {used && product && <div className="text-sm font-bold text-zinc-500">{product}{doneAt ? ` · ${fmtDateTime(doneAt)}` : ''}</div>}
       <p className="mx-auto max-w-xs text-sm text-zinc-500">{used ? t('alreadyUsed404Hint') : t('notFound404Hint')}</p>

@@ -100,7 +100,16 @@ const ADJ: Record<string, L> = {
   price_edit: { darja: 'تبديل الثمن', ar: 'تعديل السعر' },
   credit_hold: { darja: 'نوار (محبوس)', ar: 'دين (محجوز)' },
   credit_paid: { darja: 'نوار تخلص', ar: 'دين مسدَّد' },
+  late_hold: { darja: 'تعطل (كيرجع)', ar: 'تأخر (يُعاد)' },
+  late_refund: { darja: 'رجوع ديال التعطال', ar: 'إعادة مبلغ التأخر' },
+  early_bonus: { darja: 'جا بكري', ar: 'حضور مبكر' },
+  transfer_out: { darja: 'تحويل لحلاق', ar: 'تحويل إلى حلاق' },
+  transfer_in: { darja: 'تحويل من حلاق', ar: 'تحويل من حلاق' },
+  owner_handover: { darja: 'تسليم رصيد', ar: 'تسليم رصيد' },
+  handover_return: { darja: 'رجوع الرصيد', ar: 'إعادة الرصيد' },
 };
+/** money leaving the barber's balance as cash (a balance handed over / sent back included) */
+const PAYOUTS: string[] = ['full_payout', 'partial_payout', 'owner_handover', 'handover_return'];
 const PAID_BY: Record<string, L> = {
   shop_cash: { darja: 'الكاسة', ar: 'صندوق المحل' },
   barber_pocket: { darja: 'جيب الحلاق', ar: 'جيب الحلاق' },
@@ -344,8 +353,8 @@ export async function downloadReport(opts: { data: AdminData; from: string; to: 
       const c = sumBy(tx, (x) => x.commission_amount);
       const b = sumBy(tx, (x) => x.bonus_amount ?? 0);
       const ded = Math.abs(sumBy(adj.filter((a) => a.type === 'deduction'), (a) => a.amount));
-      const pay = Math.abs(sumBy(adj.filter((a) => a.type === 'full_payout' || a.type === 'partial_payout'), (a) => a.amount));
-      const other = sumBy(adj.filter((a) => !['commission', 'deduction', 'full_payout', 'partial_payout'].includes(a.type)), (a) => a.amount);
+      const pay = Math.abs(sumBy(adj.filter((a) => PAYOUTS.includes(a.type)), (a) => a.amount));
+      const other = sumBy(adj.filter((a) => !['commission', 'deduction', ...PAYOUTS].includes(a.type)), (a) => a.amount);
       const current = data.barbers.find((x) => x.id === id)?.wallet_balance ?? null;
       const br = data.barbers.find((x) => x.id === id)?.branch_id;
       return [barberName[id] ?? id, br ? branchName[br] : '', tx.length, sumBy(tx, (x) => x.final_price), c, b, n(c + b), ded, pay, other, current === null ? null : n(current)];

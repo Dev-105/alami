@@ -7,8 +7,8 @@ import { usePrefs } from '@/components/Providers';
 import { NetworkBanner } from '@/components/NetworkBanner';
 import { QueueTimeline } from '@/components/QueueTimeline';
 import { ServicePicker, type OfferWithFlag } from '@/components/ServicePicker';
-import { Badge, Button, Card, Field, Input, Spinner, Tabs } from '@/components/ui';
-import { primeSnapshot, useLiveData } from '@/lib/hooks';
+import { Badge, Button, Card, Field, Fold, Input, Spinner, Tabs } from '@/components/ui';
+import { primeSnapshot, useLiveData, useNow } from '@/lib/hooks';
 import { FreshNotice } from '@/components/FreshNotice';
 import { apiGet, apiPost } from '@/lib/api';
 import { addMyTicket, deviceId, getVisibleTickets, type MyTicket } from '@/lib/myTickets';
@@ -45,6 +45,8 @@ interface SalonData {
   requestBarbers?: { id: string; display_name: string; chair_number: number }[];
   openNow?: boolean;
   games?: PublicGame[];
+  /** owner's switches */
+  features?: { points: boolean };
 }
 
 export default function SalonPage() {
@@ -53,12 +55,17 @@ export default function SalonPage() {
   const { t, lang, errText, toast } = usePrefs();
   const live = useLiveData<SalonData>(`/api/public/salon/${slug}`, {
     snapshotKey: `salon-${slug}`,
-    cooldownSec: alamiConfig.timing.customerLockSeconds,
-    manualOnly: true,
   });
   const data = live.data;
 
-  const [mode, setMode] = useState<'today' | 'tomorrow' | 'request'>('today');
+  const [picked, setMode] = useState<'today' | 'tomorrow' | 'request'>('today');
+  // Outside working hours nobody can join the queue: only tomorrow's booking is offered.
+  // Computed from the barbers' own hours and the clock, so it flips by itself at opening / closing.
+  const now = useNow(30_000);
+  const open = !data || (data.barbers.length ? data.barbers.some((b) => now >= b.openAt && now < b.closeAt) : data.openNow !== false);
+  const opensToday = data && !open ? Math.min(...data.barbers.filter((b) => b.openAt > now).map((b) => b.openAt)) : Infinity;
+  const canBook = !!data?.branch.next_day_booking_enabled;
+  const mode = open || !canBook ? picked : 'tomorrow';
   const [note, setNote] = useState('');
   // silent progress while the turn / booking is sent (no sound)
   const [phase, setPhase] = useState<SubmitPhase>('idle');
@@ -215,8 +222,8 @@ export default function SalonPage() {
         <CoinsPill />
       </TopBar>
       <main className="mx-auto max-w-3xl space-y-5 px-4 py-5">
-        <NetworkBanner variant="client" offline={live.offline} onRetry={live.refresh} cooldownLeft={live.cooldownLeft} />
-        {!live.offline && <FreshNotice freshAt={live.freshAt} fetchedAt={live.fetchedAt} cooldownLeft={live.cooldownLeft} onRefresh={live.refresh} />}
+        <NetworkBanner variant="client" offline={live.offline} onRetry={live.refresh} />
+        {!live.offline && <FreshNotice freshAt={live.freshAt} fetchedAt={live.fetchedAt} onRefresh={live.refresh} />}
         {live.error && <Card className="text-red-600">{errText(live.error)}</Card>}
         {!data && live.loading && <Spinner />}
 
@@ -266,39 +273,21 @@ export default function SalonPage() {
               </div>
             )}
 
-            {/* Games (playable from the ticket once a turn is taken) */}
-            {/* games: playable before taking a turn (a prize is saved for the next visit) */}
-            {data.games && <SalonGames slug={slug} games={data.games} deviceId={deviceId()} />}
-
-            {/* Offers */}
-            {data.offers.length > 0 && (
-              <section>
-                <h2 className="mb-2 flex items-center gap-2 text-lg font-extrabold"><Icon3D name="fire" tone="red" size="sm" />{t('offers')}</h2>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {data.offers.map((o) => (
-                    <div
-                      key={o.id}
-                      className={cx(
-                        'rounded-2xl border-2 p-4',
-                        o.activeNow ? 'border-brand-500 bg-brand-500/10' : 'border-dashed border-zinc-300 dark:border-zinc-700',
-                      )}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="text-lg font-black">{lang === 'ar' ? o.title_ar : o.title_darja}</span>
-                        <Badge tone={o.activeNow ? 'green' : 'zinc'} className="ms-auto">
-                          {o.activeNow ? t('offerActiveNow') : `${o.start_time?.slice(0, 5) ?? ''}–${o.end_time?.slice(0, 5) ?? ''}`}
-                        </Badge>
-                      </div>
-                      <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{lang === 'ar' ? o.description_ar : o.description_darja}</p>
-                      <div className="num mt-2 text-end text-2xl font-black text-brand-600 dark:text-brand-400">{money(o.price)}</div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
             {/* Mode */}
-            {data.branch.next_day_booking_enabled && (
+            {!open && (
+              <Card className="space-y-2 border-2 border-brand-500/50 text-center">
+                <div className="flex justify-center"><Icon3D name="moon" tone="amber" size="lg" /></div>
+                <h2 className="text-2xl font-black">{t('closedTitle')}</h2>
+                {Number.isFinite(opensToday) && <p className="text-lg font-bold">{t('closedOpensAt', { t: fmtTime(opensToday) })}</p>}
+                {canBook && <p className="text-base font-semibold text-zinc-600 dark:text-zinc-300">{t('closedBookTomorrow')}</p>}
+                {!canBook && data.branch.phone && (
+                  <a href={`tel:${data.branch.phone}`} className="btn3d btn3d-primary inline-flex min-h-12 items-center gap-2 rounded-xl px-5 py-3 text-base font-bold">
+                    <Ico name="phone" /> {t('callSalon')}
+                  </a>
+                )}
+              </Card>
+            )}
+            {open && data.branch.next_day_booking_enabled && (
               <Tabs
                 value={mode}
                 onChange={(m) => {
@@ -313,8 +302,8 @@ export default function SalonPage() {
             )}
 
             {/* Barbers */}
-            <section>
-              <h2 className="mb-2 text-lg font-extrabold">{t('chooseBarber')}</h2>
+            {(open || canBook) && <section>
+              <Step n={1} done={!!barberId}>{t('chooseBarber')}</Step>
               {mode === 'request' ? (
                 <div className="space-y-2">
                   <p className="rounded-xl bg-violet-500/10 p-3 text-sm font-semibold text-violet-800 dark:text-violet-200">
@@ -327,7 +316,7 @@ export default function SalonPage() {
                         onClick={() => pickBarber(b.id)}
                         className={cx('rounded-xl border-2 px-4 py-2 font-bold transition', barberId === b.id ? 'border-violet-500 bg-violet-500/15' : 'border-zinc-300 dark:border-zinc-700')}
                       >
-                        <Ico name="chair" /> {b.display_name} <span className="text-xs text-zinc-500">({t('chair', { n: b.chair_number })})</span>
+                        <Ico name="chair" /> {b.display_name} <span className="text-sm text-zinc-500">({t('chair', { n: b.chair_number })})</span>
                       </button>
                     ))}
                   </div>
@@ -348,37 +337,24 @@ export default function SalonPage() {
                       key={b.id}
                       onClick={() => pickBarber(b.id)}
                       className={cx(
-                        'rounded-xl border-2 px-4 py-2 font-bold',
+                        'min-h-14 flex-1 basis-40 rounded-2xl border-2 px-4 py-3 text-lg font-bold',
                         barberId === b.id ? 'border-brand-500 bg-brand-500/15' : 'border-zinc-300 dark:border-zinc-700',
                       )}
                     >
-                      <Ico name="chair" /> {b.display_name} <span className="text-xs text-zinc-500">({t('chair', { n: b.chair_number })})</span>
+                      <Ico name="chair" /> {b.display_name} <span className="text-sm text-zinc-500">({t('chair', { n: b.chair_number })})</span>
                     </button>
                   ))}
                 </div>
               )}
-            </section>
+            </section>}
 
             {/* Scroll anchor: options for the chosen barber start here */}
             <div ref={optionsRef} className="scroll-mt-20" aria-hidden />
 
-            {/* Selected barber timeline (today) */}
-            {mode === 'today' && selected && (
-              <Card>
-                <h3 className="mb-3 font-extrabold">
-                  {t('timeline')} – {selected.display_name}
-                </h3>
-                <QueueTimeline queue={selected.queue} blocks={selected.blocks} closeAt={selected.closeAt} />
-                <p className="mt-3 text-xs text-zinc-500">
-                  <Ico name="info" /> {t('estimateNote', { min: alamiConfig.timing.serviceMinMinutes, max: alamiConfig.timing.serviceMaxMinutes })}
-                </p>
-              </Card>
-            )}
-
             {/* Tomorrow slots */}
             {mode === 'tomorrow' && barberId && (
               <Card>
-                <h3 className="mb-2 font-extrabold">{t('tomorrowSlots')}</h3>
+                <Step n={2} done={!!slotAt}>{t('tomorrowSlots')}</Step>
                 <p className="mb-3 rounded-xl bg-amber-100 p-3 text-sm font-semibold text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
                   <Ico name="warning" /> {t('bookingNotice')}
                 </p>
@@ -393,7 +369,7 @@ export default function SalonPage() {
                         key={s}
                         onClick={() => setSlotAt(s)}
                         className={cx(
-                          'num rounded-xl border-2 px-3 py-2 font-bold',
+                          'num min-h-12 min-w-[84px] rounded-xl border-2 px-3 py-2 text-lg font-bold',
                           slotAt === s ? 'border-brand-500 bg-brand-500 text-zinc-950' : 'border-zinc-300 dark:border-zinc-700',
                         )}
                       >
@@ -406,11 +382,11 @@ export default function SalonPage() {
             )}
 
             {/* Take ticket form */}
-            {barberId && (mode === 'tomorrow' || mode === 'request' || selected?.acceptingToday) && (
+            {barberId && (open || canBook) && (mode === 'tomorrow' || mode === 'request' || selected?.acceptingToday) && (
               <Card>
                 {/* While booking is in flight the whole form is frozen (no edits, no second tap). */}
                 <fieldset disabled={busy} aria-busy={busy || undefined} className="space-y-4 disabled:cursor-not-allowed [&:disabled_*]:cursor-not-allowed">
-                <h3 className="text-lg font-extrabold">{t('chooseServices')}</h3>
+                <Step n={mode === 'tomorrow' ? 3 : 2} done={serviceIds.length > 0 || !!offerId}>{t('chooseServices')}</Step>
                 <ServicePicker
                   services={data.services}
                   offers={mode !== 'tomorrow' ? data.offers : []}
@@ -421,6 +397,7 @@ export default function SalonPage() {
                     setOfferId(o);
                   }}
                 />
+                <Step n={mode === 'tomorrow' ? 4 : 3} done={!!name.trim()}>{t('yourInfo')}</Step>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label={t('name')}>
                     <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder={t('enterName')} />
@@ -487,13 +464,23 @@ export default function SalonPage() {
               </Card>
             )}
 
+            {/* Selected barber timeline (today) */}
+            {mode === 'today' && selected && (
+              <Fold icon="people" title={t('showQueue')}>
+                <QueueTimeline queue={selected.queue} blocks={selected.blocks} closeAt={selected.closeAt} />
+                <p className="mt-3 text-sm text-zinc-500">
+                  <Ico name="info" /> {t('estimateNote', { min: alamiConfig.timing.serviceMinMinutes, max: alamiConfig.timing.serviceMaxMinutes })}
+                </p>
+              </Fold>
+            )}
+
             {mode === 'today' && selected && !selected.acceptingToday && (
               <Card className="space-y-3 text-center">
-                <div className="font-bold text-red-600 dark:text-red-400">{selected.available ? t('fullToday') : t('barberUnavailable')}</div>
+                <div className="font-bold text-red-600 dark:text-red-400">{now < selected.openAt ? t('barberStartsAt', { t: fmtTime(selected.openAt) }) : now >= selected.closeAt ? t('barberFinished') : selected.available ? t('fullToday') : t('barberUnavailable')}</div>
                 {/* never a dead end: book tomorrow, or call the salon */}
                 <div className="flex flex-wrap justify-center gap-2">
                   {data.branch.next_day_booking_enabled && (
-                    <Button variant="soft" onClick={() => (setMode('tomorrow'), setBarberId(null))}>
+                    <Button size="lg" onClick={() => (setMode('tomorrow'), setBarberId(null))}>
                       <Ico name="calendar" /> {t('bookTomorrow')}
                     </Button>
                   )}
@@ -505,6 +492,36 @@ export default function SalonPage() {
                 </div>
               </Card>
             )}
+
+            {/* Offers */}
+            {data.offers.length > 0 && (
+              <Fold icon="gift" tone="amber" title={t('offers')} note={String(data.offers.length)}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {data.offers.map((o) => (
+                    <div
+                      key={o.id}
+                      className={cx(
+                        'rounded-2xl border-2 p-4',
+                        o.activeNow ? 'border-brand-500 bg-brand-500/10' : 'border-dashed border-zinc-300 dark:border-zinc-700',
+                      )}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-lg font-black">{lang === 'ar' ? o.title_ar : o.title_darja}</span>
+                        <Badge tone={o.activeNow ? 'green' : 'zinc'} className="ms-auto">
+                          {o.activeNow ? t('offerActiveNow') : `${o.start_time?.slice(0, 5) ?? ''}–${o.end_time?.slice(0, 5) ?? ''}`}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{lang === 'ar' ? o.description_ar : o.description_darja}</p>
+                      <div className="num mt-2 text-end text-2xl font-black text-brand-600 dark:text-brand-400">{money(o.price)}</div>
+                    </div>
+                  ))}
+                </div>
+              </Fold>
+            )}
+
+            {/* Games (playable from the ticket once a turn is taken) */}
+            {/* games: playable before taking a turn (a prize is saved for the next visit) */}
+            {data.games && data.features?.points !== false && <SalonGames slug={slug} games={data.games} deviceId={deviceId()} />}
           </>
         )}
       </main>
@@ -529,12 +546,12 @@ function BarberCard({ b, selected, onSelect }: { b: PublicBarberDay; selected: b
       <div className="flex items-center gap-2">
         <Icon3D name={look.icon} tone={look.tone} />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-lg font-black">{b.display_name}</div>
-          <div className="text-xs text-zinc-500">{t('chair', { n: b.chair_number })}</div>
+          <div className="truncate text-xl font-black">{b.display_name}</div>
+          <div className="text-sm text-zinc-500">{t('chair', { n: b.chair_number })}</div>
         </div>
         {status}
       </div>
-      <div className="mt-3 flex items-center justify-between text-sm">
+      <div className="mt-3 flex items-center justify-between text-base">
         <span className="font-semibold">
           <Ico name="people" /> {b.waitingCount} {t('waiting')}
         </span>
@@ -543,5 +560,15 @@ function BarberCard({ b, selected, onSelect }: { b: PublicBarberDay; selected: b
         </span>
       </div>
     </button>
+  );
+}
+
+/** Big numbered heading: 1, 2, 3 – turns into a green check once that step is filled in. */
+function Step({ n, done, children }: { n: number; done?: boolean; children: React.ReactNode }) {
+  return (
+    <h2 className="mb-3 flex items-center gap-3 text-xl font-black">
+      <span className={cx('num grid h-9 w-9 shrink-0 place-items-center rounded-full text-lg', done ? 'bg-emerald-600 text-white' : 'bg-brand-500 text-zinc-950')}>{done ? <Ico name="check" size={18} /> : n}</span>
+      {children}
+    </h2>
   );
 }

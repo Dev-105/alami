@@ -13,7 +13,7 @@ const DEV = PARAMS.get('mode') === 'dev';
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 // offline.html is plain HTML (no app scripts) → it always works, whatever the build
-const SHELL = ['/', '/offline.html', '/barber', '/admin', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
+const SHELL = ['/', '/offline.html', '/barber', '/admin', '/bank', '/manifest.webmanifest', '/bank.webmanifest', '/icons/logo-192.png', '/icons/mark-on-dark.webp', '/icons/mark-on-light.webp'];
 // pages that must always reflect the server right now (codes are verified live) – never cached
 const NO_CACHE = /^\/(r|gifts|redeem)\//;
 
@@ -48,7 +48,7 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return; // live data: network only
 
   // Static assets: cache first
-  if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/icons/') || url.pathname === '/manifest.webmanifest') {
+  if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/icons/') || url.pathname.endsWith('.webmanifest')) {
     event.respondWith(
       caches.match(req).then(
         (hit) =>
@@ -111,8 +111,9 @@ self.addEventListener('push', (event) => {
         .then((list) => list.forEach((c) => c.postMessage({ type: 'alami-push', title: data.title, body: data.body, url: data.url, key: data.key, kind: data.kind }))),
       self.registration.showNotification(data.title || 'النوبة', {
       body: data.body || '',
-      icon: '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
+      // the bank is its own space: its alerts carry its own icon
+      icon: String(data.url || '').startsWith('/bank') ? '/icons/bank-192.png' : '/icons/logo-192.png',
+      badge: String(data.url || '').startsWith('/bank') ? '/icons/bank-badge-96.png' : '/icons/badge-96.png',
       tag: data.tag || data.key || 'alami',
       renotify: true,
       dir: 'rtl',

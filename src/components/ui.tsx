@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { cx } from '@/lib/format';
-import { Ico } from './Icon';
+import { Ico, Icon3D, type IconName, type Tone } from './Icon';
 
 type BtnVariant = 'primary' | 'ghost' | 'danger' | 'soft' | 'success';
 
@@ -87,7 +87,7 @@ export function Button({
     soft: 'btn3d btn3d-soft',
     success: 'btn3d btn3d-success',
   }[variant];
-  const s = { sm: 'px-2.5 py-1.5 text-sm', md: 'px-4 py-2.5', lg: 'px-5 py-3.5 text-lg' }[size];
+  const s = { sm: 'min-h-10 px-3 py-2 text-sm', md: 'min-h-12 px-4 py-2.5 text-base', lg: 'min-h-[60px] px-5 py-3.5 text-xl' }[size];
   return (
     <button
       {...p}
@@ -200,10 +200,10 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
       aria-busy={pending || undefined}
       disabled={disabled || pending}
       onClick={() => run(() => onChange(!checked))}
-      className="flex items-center gap-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-70"
+      className="flex min-h-11 items-center gap-2.5 text-base font-bold disabled:cursor-not-allowed disabled:opacity-70"
     >
-      <span className={cx('relative h-6 w-11 rounded-full transition', checked ? 'bg-brand-500' : 'bg-zinc-300 dark:bg-zinc-700')}>
-        <span className={cx('absolute top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-white shadow transition-all', checked ? 'right-0.5' : 'right-[22px]')}>
+      <span className={cx('relative h-8 w-14 shrink-0 rounded-full transition', checked ? 'bg-brand-500' : 'bg-zinc-300 dark:bg-zinc-700')}>
+        <span className={cx('absolute top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white shadow transition-all', checked ? 'right-1' : 'right-7')}>
           {pending && <MiniSpinner className="h-3 w-3 border-zinc-500 border-t-transparent" />}
         </span>
       </span>
@@ -324,7 +324,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
           key={t.id}
           onClick={() => onChange(t.id)}
           className={cx(
-            'inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-bold transition',
+            'inline-flex items-center gap-1.5 whitespace-nowrap min-h-12 flex-1 justify-center rounded-xl px-3.5 py-2.5 text-base font-bold transition',
             value === t.id ? 'bg-white shadow dark:bg-zinc-700' : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200',
           )}
         >
@@ -332,5 +332,20 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
         </button>
       ))}
     </div>
+  );
+}
+
+/** Secondary content, closed until tapped: a big row with an icon, a title and (optional) a short figure. */
+export function Fold({ icon, tone = 'zinc', title, note, children, open }: { icon: IconName; tone?: Tone; title: React.ReactNode; note?: React.ReactNode; children: React.ReactNode; open?: boolean }) {
+  return (
+    <details className="card fold" open={open}>
+      <summary className="-m-1 flex min-h-12 cursor-pointer list-none items-center gap-3 p-1">
+        <Icon3D name={icon} tone={tone} size="sm" />
+        <span className="min-w-0 flex-1 text-lg font-extrabold">{title}</span>
+        {note != null && <span className="num text-base font-black text-zinc-500">{note}</span>}
+        <Ico name="chevron" size={18} className="fold-arrow shrink-0 text-zinc-500" />
+      </summary>
+      <div className="pt-4">{children}</div>
+    </details>
   );
 }

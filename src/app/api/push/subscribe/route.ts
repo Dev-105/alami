@@ -1,4 +1,4 @@
-import { handler, HttpError, ok, str } from '@/lib/server/http';
+import { handler, HttpError, ok, requireBankCtx, str } from '@/lib/server/http';
 import { db, must } from '@/lib/server/supabase';
 import { getSession } from '@/lib/server/session';
 import { pushConfigured } from '@/lib/server/push';
@@ -29,8 +29,10 @@ export const POST = handler(async (req: Request) => {
   let row: Record<string, unknown>;
 
   if (wanted === 'barber') {
-    if (session?.role !== 'barber') throw new HttpError(401, 'UNAUTHORIZED');
-    row = { role: 'barber', barber_id: session.id, ticket_id: null };
+    // from the salon app, or from the bank (its own sign-in)
+    const bank = session?.role === 'barber' ? null : await requireBankCtx();
+    if (bank?.byOwner) throw new HttpError(401, 'UNAUTHORIZED');
+    row = { role: 'barber', barber_id: session?.role === 'barber' ? session.id : bank!.id, ticket_id: null };
   } else if (wanted === 'owner') {
     if (session?.role !== 'admin') throw new HttpError(401, 'UNAUTHORIZED');
     row = { role: 'owner', barber_id: null, ticket_id: null };

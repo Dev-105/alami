@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { Cairo } from 'next/font/google';
 import './globals.css';
 import { alamiConfig } from '@/config/alami.config';
 import { Providers } from '@/components/Providers';
@@ -6,6 +7,9 @@ import { SwRegister } from '@/components/SwRegister';
 import { EntryGate } from '@/components/ClientLock';
 import { ConsoleBrand } from '@/components/ConsoleBrand';
 import { SITE, siteUrl } from '@/lib/site';
+
+// one clear family for Arabic and French (downloaded at build time, served by the app itself)
+const font = Cairo({ subsets: ['arabic', 'latin'], variable: '--font-app', display: 'swap' });
 
 // SEO + link previews (WhatsApp, Facebook, X, Telegram, iMessage…). Relative URLs below are
 // resolved against metadataBase, so og:image / canonical are always absolute.
@@ -46,12 +50,12 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: alamiConfig.brand.nameAr, statusBarStyle: 'black-translucent' },
   icons: {
     icon: [
-      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-      { url: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-      { url: '/icons/icon.svg', type: 'image/svg+xml' },
+      { url: '/icons/mark-32.png', sizes: '64x64', type: 'image/png' },
+      { url: '/icons/logo-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/logo-512.png', sizes: '512x512', type: 'image/png' },
     ],
-    shortcut: '/icons/icon-192.png',
-    apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+    shortcut: '/icons/mark-32.png',
+    apple: [{ url: '/icons/logo-180.png', sizes: '180x180', type: 'image/png' }],
   },
 };
 
@@ -78,7 +82,7 @@ var u=navigator.userAgent||'';if(/iPhone|iPad|iPod/.test(u)||(navigator.platform
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ar-MA" dir="rtl" className={alamiConfig.ui.defaultTheme === 'dark' ? 'dark' : ''} suppressHydrationWarning>
+    <html lang="ar-MA" dir="rtl" className={`${font.variable} ${alamiConfig.ui.defaultTheme === 'dark' ? 'dark' : ''}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: noFlash }} />
       </head>

@@ -6,7 +6,7 @@ import { RefreshButton } from './RefreshButton';
 import { Ico, Icon3D } from './Icon';
 
 /**
- * variant "client": big, clear "No Internet" card with retry + 20s cooldown.
+ * variant "client": big, clear "No Internet" card with retry.
  * variant "staff": compact bar telling the barber/owner that cached data is shown
  *                  and how many actions are waiting to sync.
  */
@@ -14,13 +14,11 @@ export function NetworkBanner({
   offline,
   fromCache,
   onRetry,
-  cooldownLeft,
   variant,
 }: {
   offline: boolean;
   fromCache?: number | null;
   onRetry: () => void;
-  cooldownLeft: number;
   variant: 'client' | 'staff';
 }) {
   const { t } = usePrefs();
@@ -35,7 +33,7 @@ export function NetworkBanner({
         {pending > 0 && <span className="chip bg-amber-500 text-zinc-950">{t('queuedActions', { n: pending })}</span>}
         {offline && (
           <span className="ms-auto">
-            <RefreshButton onClick={onRetry} left={cooldownLeft} small />
+            <RefreshButton onClick={onRetry} small />
           </span>
         )}
       </div>
@@ -49,7 +47,7 @@ export function NetworkBanner({
       <div className="mt-2 text-xl font-black text-red-700 dark:text-red-300">{t('noInternet')}</div>
       <p className="mt-1 text-sm text-red-700/80 dark:text-red-200/80">{t('noInternetHint')}</p>
       <div className="mt-4 flex justify-center">
-        <RefreshButton onClick={onRetry} left={cooldownLeft} label={t('retry')} />
+        <RefreshButton onClick={onRetry} label={t('retry')} />
       </div>
     </div>
   );

@@ -183,20 +183,115 @@ export const messages = {
       price_edit: { darja: 'تبدل مبلغ خدمة', ar: 'تعديل مبلغ خدمة' },
       credit_hold: { darja: 'نوار: مازال ما تخلص', ar: 'دين: لم يُسدَّد بعد' },
       credit_paid: { darja: 'نوار تخلص', ar: 'تم تسديد الدين' },
+      handover_return: { darja: 'رجع ليك الرصيد', ar: 'أُعيد إليك الرصيد' },
     };
-    const l = label[type] ?? { darja: 'تبديل فالبزطام', ar: 'تعديل في المحفظة' };
+    const l = label[type] ?? { darja: 'تبديل فالرصيد', ar: 'تعديل في الرصيد' };
     const sign = amount < 0 ? '-' : '+';
     return {
-      title: { darja: `البزطام: ${l.darja} ${sign}${DH(amount)}`, ar: `المحفظة: ${l.ar} ${sign}${DH(amount)}` },
+      title: { darja: `الرصيد: ${l.darja} ${sign}${DH(amount)}`, ar: `الرصيد: ${l.ar} ${sign}${DH(amount)}` },
       body: {
         darja: `${reason ? `السبب: ${reason} · ` : ''}الصولد دابا: ${balance < 0 ? '-' : ''}${DH(balance)}`,
         ar: `${reason ? `السبب: ${reason} · ` : ''}الرصيد الحالي: ${balance < 0 ? '-' : ''}${DH(balance)}`,
       },
-      url: '/barber#wallet',
+      url: '/bank',
       tag: 'wallet',
       kind: type === 'rollover_save' ? undefined : type === 'deduction' || amount < 0 && type !== 'full_payout' && type !== 'partial_payout' ? 'debit' : 'credit',
     };
   },
+  /** money added by a service */
+  bankIn: (amount: number, balance: number, reason: string): PushMessage => ({
+    title: { darja: `البنك: دخلو ليك +${DH(amount)}`, ar: `البنك: أُضيف إليك +${DH(amount)}` },
+    body: {
+      darja: `${reason} · الرصيد: ${balance < 0 ? '-' : ''}${DH(balance)}`,
+      ar: `${reason} · الرصيد: ${balance < 0 ? '-' : ''}${DH(balance)}`,
+    },
+    url: '/bank',
+    tag: 'wallet',
+    kind: 'credit',
+  }),
+  transferIn: (from: string, amount: number, reason: string): PushMessage => ({
+    title: { darja: `البنك: ${from} صيفط ليك ${DH(amount)}`, ar: `البنك: حوّل إليك ${from} مبلغ ${DH(amount)}` },
+    body: { darja: `السبب: ${reason}`, ar: `السبب: ${reason}` },
+    url: '/bank',
+    tag: 'wallet',
+    kind: 'credit',
+  }),
+  handover: (from: string, amount: number): PushMessage => ({
+    title: { darja: `تسليم رصيد: ${from} · ${DH(amount)}`, ar: `تسليم رصيد: ${from} · ${DH(amount)}` },
+    body: { darja: 'خاصك تسلمو ليه. ما تحسبش فالفلوس ديالك.', ar: 'مبلغ مستحق التسليم له، غير محسوب في أموالك.' },
+    url: '/admin#barbers',
+    tag: 'owner-logs',
+  }),
+  handoverPaid: (amount: number): PushMessage => ({
+    title: { darja: `البنك: تسلم ليك ${DH(amount)}`, ar: `البنك: تم تسليمك ${DH(amount)}` },
+    body: { darja: 'مول الصالون أكد التسليم ديال الرصيد.', ar: 'أكد صاحب الصالون تسليم الرصيد.' },
+    url: '/bank',
+    tag: 'wallet',
+  }),
+  attendance: (kind: 'late' | 'early', amount: number): PushMessage =>
+    kind === 'late'
+      ? {
+          title: { darja: `تعطلتي شوية: -${DH(amount)}`, ar: `تأخرت قليلًا: -${DH(amount)}` },
+          body: { darja: 'ما تخافش، غادي يرجعو ليك اليوم.', ar: 'لا تقلق، سيُعاد إليك المبلغ اليوم.' },
+          url: '/bank',
+          tag: 'attendance',
+          kind: 'debit',
+        }
+      : {
+          title: { darja: `جيتي بكري: +${DH(amount)}`, ar: `حضرت مبكرًا: +${DH(amount)}` },
+          body: { darja: 'تبارك الله عليك! هادو ديالك.', ar: 'أحسنت! هذه المكافأة لك.' },
+          url: '/bank',
+          tag: 'attendance',
+          kind: 'credit',
+        },
+  approaching: (n: number, minutes: number, barber: string): PushMessage => ({
+    title: { darja: `قرب دورك (نوبة ${n})`, ar: `اقترب دورك (رقم ${n})` },
+    body: { darja: `تقريبا ${minutes} دقيقة عند ${barber}. وجد راسك.`, ar: `حوالي ${minutes} دقيقة لدى ${barber}. استعد.` },
+    url: '',
+    tag: 'queue',
+  }),
+  reminder: (n: number, barber: string): PushMessage => ({
+    title: { darja: `${barber} كيفكرك: نوبة ${n}`, ar: `${barber} يذكّرك: رقم ${n}` },
+    body: { darja: 'قرب للصالون، دورك قريب.', ar: 'اقترب من الصالون، دورك قريب.' },
+    url: '',
+    tag: 'queue',
+  }),
+  forgotFinish: (name: string, n: number): PushMessage => ({
+    title: { darja: `واش ساليتي مع ${name}؟`, ar: `هل انتهيت من ${name}؟` },
+    body: { darja: `النوبة ${n}: ورك على "سالا" باش يتحرك الطابور.`, ar: `الدور ${n}: اضغط "إنهاء" ليتقدم الطابور.` },
+    url: '/barber#queue',
+    tag: 'barber-flow',
+  }),
+  forgotStart: (name: string, n: number): PushMessage => ({
+    title: { darja: `واش بديتي مع ${name}؟`, ar: `هل بدأت مع ${name}؟` },
+    body: { darja: `النوبة ${n}: ورك على "بدا" ولا عيط عليه.`, ar: `الدور ${n}: اضغط "ابدأ" أو استدعه.` },
+    url: '/barber#queue',
+    tag: 'barber-flow',
+  }),
+  graceEnding: (name: string, n: number): PushMessage => ({
+    title: { darja: `المهلة ديال ${name} قربات تسالي`, ar: `مهلة ${name} على وشك الانتهاء` },
+    body: { darja: `النوبة ${n}: إلا جا ورك على "بدا".`, ar: `الدور ${n}: إن حضر فاضغط "ابدأ".` },
+    url: '/barber#queue',
+    tag: 'barber-flow',
+  }),
+  autoCompleted: (name: string, price: number, barber: string): PushMessage => ({
+    title: { darja: `تسالات بوحدها: ${name} · ${DH(price)}`, ar: `إنهاء تلقائي: ${name} · ${DH(price)}` },
+    body: { darja: `${barber} · إلا كان الثمن غالط بدلو.`, ar: `${barber} · عدّل السعر إن كان غير صحيح.` },
+    url: '/barber#queue',
+    tag: 'barber-flow',
+  }),
+  autoClosed: (name: string, n: number): PushMessage => ({
+    title: { darja: `${name} تحيد من الطابور`, ar: `أُزيل ${name} من الطابور` },
+    body: { darja: `النوبة ${n} فات وقتها بلا "بدا". تقدر ترجعو.`, ar: `انقضى وقت الدور ${n} دون بدء. يمكنك إعادته.` },
+    url: '/barber#queue',
+    tag: 'barber-flow',
+  }),
+  autoClosedClient: (n: number): PushMessage => ({
+    title: { darja: `النوبة ${n} سالا وقتها`, ar: `انتهى وقت الدور رقم ${n}` },
+    body: { darja: 'إلا مازال ما حسنتيش هضر مع الحلاق.', ar: 'إن لم تُخدم بعد فتحدث مع الحلاق.' },
+    url: '',
+    tag: 'queue',
+  }),
   ownerDiscount: (barber: string, expected: number, final: number, reason: string | null): PushMessage => ({
     title: { darja: `نقص فالثمن عند ${barber}`, ar: `تخفيض في السعر لدى ${barber}` },
     body: { darja: `${DH(expected)} → ${DH(final)}${reason ? ` · ${reason}` : ''}`, ar: `${DH(expected)} ← ${DH(final)}${reason ? ` · ${reason}` : ''}` },
@@ -233,13 +328,13 @@ export const messages = {
   creditPaid: (barber: string, share: number): PushMessage => ({
     title: { darja: `نوار تخلص · ${barber}`, ar: `تم تسديد دين · ${barber}` },
     body: { darja: `تزاد للحلاق ${DH(share)}`, ar: `أضيف للحلاق ${DH(share)}` },
-    url: '/admin#finance',
+    url: '/admin#expenses',
     tag: 'owner-logs',
   }),
   complaint: (barber: string, client: string, rating: number): PushMessage => ({
     title: { darja: `شكاية على ${barber}`, ar: `شكوى بخصوص ${barber}` },
     body: { darja: `${client} · ${rating <= 2 ? 'ماشي راضي' : 'متوسط'}`, ar: `${client} · ${rating <= 2 ? 'غير راضٍ' : 'متوسط'}` },
-    url: '/admin#barbers',
+    url: '/admin#feedback',
     tag: 'owner-logs',
   }),
   paidMismatch: (name: string, recorded: number, claimed: number): PushMessage => ({

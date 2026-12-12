@@ -53,7 +53,7 @@ export function ReviewsPanel({ data, seenBefore = Infinity }: { data: AdminData;
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-2xl leading-none">{face(r.rating)}</span>
                 <span className="font-black">{r.client_name}</span>
-                <Badge>{names[r.barber_id] ?? '—'}</Badge>
+                <Badge>{names[r.barber_id] ?? r.barber_name ?? '—'}</Badge>
                 {fresh && (
                   <Badge tone={bad ? 'amber' : 'green'}>
                     <Ico name="bolt" size={11} /> {t('newItem')}

@@ -29,6 +29,7 @@ declare
     'customer_rewards', 'game_plays', 'games',
     'store_redemptions', 'store_products', 'coin_ledger', 'customers',
     -- money (incl. the products wallet)
+    'bank_transfers', 'bank_movements', 'attendance',
     'product_moves', 'transaction_price_logs', 'wallet_adjustments', 'transactions',
     'shop_expenses', 'barber_bonus_pools', 'monthly_archive_summaries',
     -- queue (+ complaints about turns, migration 015)

@@ -41,6 +41,10 @@ export default function config(phase) {
           headers: [{ key: 'Cache-Control', value: 'no-store, max-age=0' }],
         },
         {
+          source: '/bank.webmanifest',
+          headers: [{ key: 'Content-Type', value: 'application/manifest+json' }],
+        },
+        {
           source: '/manifest.webmanifest',
           headers: [{ key: 'Content-Type', value: 'application/manifest+json' }],
         },

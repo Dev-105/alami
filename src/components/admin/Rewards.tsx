@@ -1,8 +1,8 @@
 'use client';
 import { useState } from 'react';
 import { usePrefs } from '@/components/Providers';
-import { ActionButton, Badge, Button, Card, Field, Input } from '@/components/ui';
-import { Ico, Icon3D } from '@/components/Icon';
+import { ActionButton, Badge, Button, Field, Fold, Input } from '@/components/ui';
+import { Ico } from '@/components/Icon';
 import { cx, money } from '@/lib/format';
 import type { Act, AdminData } from './shared';
 
@@ -30,17 +30,15 @@ export function RewardsPanel({ data, act }: { data: AdminData; act: Act }) {
   };
 
   return (
-    <Card className="space-y-3">
-      <h2 className="flex items-center gap-2 text-lg font-extrabold">
-        <Icon3D name="gift" tone="amber" size="sm" /> {t('rewardsTitle')}
-      </h2>
+    <Fold icon="gift" tone="amber" title={t('rewardsTitle')}>
+      <div className="space-y-3">
       <p className="text-xs text-zinc-500">{t('rewardsHint')}</p>
 
       {/* who gets it */}
       <div className="flex flex-wrap gap-1.5">
         <button
           onClick={() => setPicked(all ? [] : barbers.map((b) => b.id))}
-          className={cx('btn3d rounded-full px-3 py-1.5 text-xs font-black', all ? 'btn3d-primary' : 'btn3d-soft')}
+          className={cx('btn3d min-h-11 rounded-full px-4 text-base font-black', all ? 'btn3d-primary' : 'btn3d-soft')}
         >
           {t('allBarbers')}
         </button>
@@ -50,7 +48,7 @@ export function RewardsPanel({ data, act }: { data: AdminData; act: Act }) {
             <button
               key={b.id}
               onClick={() => setPicked((p) => (on ? p.filter((x) => x !== b.id) : [...p, b.id]))}
-              className={cx('btn3d rounded-full px-3 py-1.5 text-xs font-bold', on ? 'btn3d-primary' : 'btn3d-soft')}
+              className={cx('btn3d min-h-11 rounded-full px-4 text-base font-bold', on ? 'btn3d-primary' : 'btn3d-soft')}
             >
               {b.display_name}
             </button>
@@ -119,6 +117,7 @@ export function RewardsPanel({ data, act }: { data: AdminData; act: Act }) {
           );
         })}
       </ul>
-    </Card>
+      </div>
+    </Fold>
   );
 }

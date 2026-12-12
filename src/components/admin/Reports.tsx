@@ -1,10 +1,10 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { usePrefs } from '@/components/Providers';
-import { Badge, Button, Card, Field, Input, Select } from '@/components/ui';
+import { Button, Card, Field, Fold, Input, Select } from '@/components/ui';
 import { apiGet } from '@/lib/api';
 import { exportXlsx } from '@/lib/export';
-import { downloadReport, reportFileName } from '@/lib/excelReport';
+import { downloadReport } from '@/lib/excelReport';
 import { addDays, fmtTime } from '@/lib/time';
 import { money } from '@/lib/format';
 import { archiveTotals, groupBy, totals } from '@/lib/stats';
@@ -54,14 +54,16 @@ export function ReportsPanel({ data, act }: { data: AdminData; act: Act }) {
 
   return (
     <div className="space-y-4">
-      <Select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="max-w-xs">
-        <option value="">{t('allBranches')}</option>
-        {data.branches.map((b) => (
-          <option key={b.id} value={b.id}>
-            {b.name}
-          </option>
-        ))}
-      </Select>
+      {data.branches.length > 1 && (
+        <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+          <option value="">{t('allBranches')}</option>
+          {data.branches.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.name}
+            </option>
+          ))}
+        </Select>
+      )}
 
       {/* Daily report: one rich workbook per day (file named with the date) */}
       <Card className="space-y-3">
@@ -76,31 +78,14 @@ export function ReportsPanel({ data, act }: { data: AdminData; act: Act }) {
           <Field label={t('date')}>
             <Input type="date" value={day} max={data.today} onChange={(e) => setDay(e.target.value)} dir="ltr" />
           </Field>
-          <Button onClick={() => download(day, day).catch(() => null)} disabled={!day}>
-            <Ico name="excel" /> {reportFileName(day, day, branchId ? data.branches.find((b) => b.id === branchId)?.slug : undefined)}
+          <Button size="lg" className="w-full" onClick={() => download(day, day).catch(() => null)} disabled={!day}>
+            <Ico name="download" /> {t('downloadReport')}
           </Button>
         </div>
       </Card>
 
-      {/* Anti-abuse: lift today's device / network blocks */}
-      <Card className="flex flex-wrap items-center gap-3">
-        <Icon3D name="lock" tone="red" size="sm" />
-        <div className="min-w-0 flex-1">
-          <div className="font-black">{t('abuseBlocks')}</div>
-          <div className="text-xs text-zinc-500">{t('abuseBlocksHint')}</div>
-        </div>
-        <Button
-          size="sm"
-          variant="soft"
-          onClick={async () => (await ask({ message: t('abuseClearConfirm'), confirmLabel: t('abuseClear') })) && act({ type: 'clear_client_blocks' }).catch(() => null)}
-        >
-          <Ico name="regenerate" /> {t('abuseClear')}
-        </Button>
-      </Card>
-
       {/* Custom range export */}
-      <Card className="space-y-3">
-        <h2 className="flex items-center gap-2 text-lg font-extrabold"><Icon3D name="excel" size="sm" /> {t('exportExcel')}</h2>
+      <Fold icon="calendar" title={t('reportRange')}>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Field label={t('from')}>
             <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} dir="ltr" />
@@ -122,12 +107,11 @@ export function ReportsPanel({ data, act }: { data: AdminData; act: Act }) {
             </Button>
           </div>
         </div>
-      </Card>
+      </Fold>
 
       {/* Monthly reset */}
-      <Card className="space-y-3 border-red-500/40">
-        <h2 className="flex items-center gap-2 text-lg font-extrabold"><Icon3D name="archive" size="sm" /> {t('resetMonth')}</h2>
-        <p className="text-sm text-zinc-500">{t('resetMonthHint')}</p>
+      <Fold icon="archive" title={t('resetMonth')}>
+        <p className="mb-3 text-base text-zinc-500">{t('resetMonthHint')}</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label={t('month')}>
             <Input type="month" value={ym} max={data.today.slice(0, 7)} onChange={(e) => (setYm(e.target.value), setDownloaded(null))} dir="ltr" />
@@ -168,13 +152,10 @@ export function ReportsPanel({ data, act }: { data: AdminData; act: Act }) {
             </Button>
           </div>
         </div>
-      </Card>
+      </Fold>
 
       {/* Annual summary */}
-      <Card>
-        <h2 className="mb-2 text-lg font-extrabold">
-          <Ico name="growth" /> {t('annualSummary')} {year} <Badge>{t('archived')}</Badge>
-        </h2>
+      <Fold icon="growth" title={<>{t('annualSummary')} <span className="num">{year}</span></>}>
         <div className="mb-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
           <div>
             {t('revenue')}: <b className="num">{money(archTot.revenue)}</b>
@@ -246,7 +227,7 @@ export function ReportsPanel({ data, act }: { data: AdminData; act: Act }) {
             <Ico name="excel" /> {t('exportExcel')}
           </Button>
         )}
-      </Card>
+      </Fold>
     </div>
   );
 }

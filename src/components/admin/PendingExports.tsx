@@ -21,7 +21,7 @@ interface Pending {
 export function PendingExports({ data }: { data: AdminData }) {
   const { t, lang, toast, errText } = usePrefs();
   // light query, once per dashboard visit (no background polling)
-  const live = useLiveData<Pending>('/api/admin/exports', { snapshotKey: 'admin-pending-exports', autoRefresh: false });
+  const live = useLiveData<Pending>('/api/admin/exports', { snapshotKey: 'admin-pending-exports', auto: false });
   const reload = live.reload;
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import type { Block, Branch, DayOff, ScheduleRule, SpecialOffer } from './types';
+import type { Barber, Block, Branch, DayOff, ScheduleRule, SpecialOffer } from './types';
 import { dowOf, timeToMin, zonedTime } from './time';
 
 /** Is the rule in force on a given local date? */
@@ -35,6 +35,39 @@ export function blocksFor(rules: ScheduleRule[], branch: Pick<Branch, 'open_time
     }
   }
   return out.sort((a, b) => a.start - b.start);
+}
+
+type Hours = Pick<Branch, 'open_time' | 'close_time'>;
+
+/** The timeframe the owner allows this barber (the salon's hours when not set). */
+export function barberFrame(b: Pick<Barber, 'work_start' | 'work_end'>, branch: Hours): Hours {
+  return { open_time: (b.work_start || branch.open_time).slice(0, 5), close_time: (b.work_end || branch.close_time).slice(0, 5) };
+}
+
+/** Minutes after the frame opens (a frame may end after midnight, e.g. 12:00 → 01:00). */
+const fromOpen = (t: string, open: string) => (timeToMin(t) - timeToMin(open) + 1440) % 1440;
+const frameLength = (f: Hours) => fromOpen(f.close_time, f.open_time) || 1440;
+
+/** Is start → end a real shift inside the owner's timeframe? */
+export function insideFrame(start: string, end: string, f: Hours): boolean {
+  const s = fromOpen(start, f.open_time);
+  const e = fromOpen(end, f.open_time) || 1440;
+  return s < e && e <= frameLength(f);
+}
+
+/** Hours on a date: what the barber chose for that weekday, as long as the owner's timeframe allows it. */
+export function barberHours(b: Pick<Barber, 'work_start' | 'work_end' | 'day_hours'>, branch: Hours, dateStr: string): Hours {
+  const frame = barberFrame(b, branch);
+  const own = b.day_hours?.pin?.date === dateStr ? b.day_hours.pin.h : b.day_hours?.days?.[dowOf(dateStr)];
+  return own && insideFrame(own[0], own[1], frame) ? { open_time: own[0], close_time: own[1] } : frame;
+}
+
+/** Day off on a date: a planned leave, or a weekday the barber does not work (id 'weekly'). */
+export function barberDayOff(b: Pick<Barber, 'id' | 'work_days' | 'extra_work_date'>, daysOff: DayOff[], dateStr: string): DayOff | undefined {
+  const planned = isDayOff(daysOff, dateStr);
+  if (planned) return planned;
+  if (!b.work_days?.length || b.work_days.includes(dowOf(dateStr)) || b.extra_work_date === dateStr) return undefined;
+  return { id: 'weekly', barber_id: b.id, start_date: dateStr, end_date: dateStr, reason: null } as DayOff;
 }
 
 export function isDayOff(daysOff: DayOff[], dateStr: string): DayOff | undefined {

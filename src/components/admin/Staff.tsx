@@ -1,13 +1,13 @@
 'use client';
 import { DayOffAdminModal } from './Loyalty';
 import { RewardsPanel } from './Rewards';
-import { FeedbackSection, unseenFeedback } from './Feedback';
+import { AttendanceToday, Handovers } from './System';
 import type { DayOff } from '@/lib/types';
 import Link from 'next/link';
 import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { usePrefs } from '@/components/Providers';
-import { ActionButton, Badge, Button, Card, Field, Input, Modal, Select, Tabs, Toggle } from '@/components/ui';
+import { ActionButton, Badge, Button, Card, Field, Input, Modal, Select, Toggle } from '@/components/ui';
 import { cx, money } from '@/lib/format';
 import { alamiConfig } from '@/config/alami.config';
 import type { Barber, Branch } from '@/lib/types';
@@ -19,28 +19,8 @@ import { rememberReturn } from '@/lib/walletNav';
 export function BranchesPanel({ data, act }: { data: AdminData; act: Act }) {
   const { t } = usePrefs();
   const [edit, setEdit] = useState<Partial<Branch> | null>(null);
-  const merged = data.settings?.merge_expenses === true;
-  const mergedServices = data.settings?.merge_services === true;
   return (
     <div className="space-y-3">
-      {/* «دمج : المصاريف»: one pool of expenses for all salons, revenue stays per salon */}
-      <Card className={cx('flex flex-wrap items-center gap-3', merged && 'border-2 border-brand-500/60')}>
-        <Icon3D name="cart" tone={merged ? 'amber' : 'zinc'} size="sm" />
-        <div className="min-w-0 flex-1">
-          <div className="font-black">{t('mergeExpenses')}</div>
-          <div className="text-xs text-zinc-500">{merged ? t('mergeExpensesOn') : t('mergeExpensesHint')}</div>
-        </div>
-        <Toggle checked={merged} onChange={(v) => act({ type: 'set_setting', key: 'merge_expenses', value: v }).catch(() => null)} label="" />
-      </Card>
-      {/* «دمج : الخدمات»: the services of all salons are offered in every salon */}
-      <Card className={cx('flex flex-wrap items-center gap-3', mergedServices && 'border-2 border-brand-500/60')}>
-        <Icon3D name="scissors" tone={mergedServices ? 'amber' : 'zinc'} size="sm" />
-        <div className="min-w-0 flex-1">
-          <div className="font-black">{t('mergeServices')}</div>
-          <div className="text-xs text-zinc-500">{mergedServices ? t('mergeServicesOn') : t('mergeServicesHint')}</div>
-        </div>
-        <Toggle checked={mergedServices} onChange={(v) => act({ type: 'set_setting', key: 'merge_services', value: v }).catch(() => null)} label="" />
-      </Card>
       <Button onClick={() => setEdit({ open_time: '09:00', close_time: '21:00', default_slot_minutes: 35, next_day_booking_enabled: true, is_active: true })}>
         <Ico name="plus" /> {t('branch')}
       </Button>
@@ -146,129 +126,137 @@ function BranchModal({ value, onClose, act }: { value: Partial<Branch>; onClose:
 export function BarbersPanel({ data, act }: { data: AdminData; act: Act }) {
   const [offEdit, setOffEdit] = useState<{ barberId: string; value: DayOff | null } | null>(null);
   const { t, ask } = usePrefs();
-  const [edit, setEdit] = useState<(Partial<Barber> & { pin?: string }) | null>(null);
+  const [edit, setEdit] = useState<(Partial<Barber> & { pin?: string; bank_pin?: string }) | null>(null);
   const [qr, setQr] = useState<Barber | null>(null);
   const branchName = Object.fromEntries(data.branches.map((b) => [b.id, b.name]));
-  // top bar: barbers | reviews & complaints (entering the second one marks everything as seen)
-  const [view, setView] = useState<'barbers' | 'feedback'>('barbers');
-  const unseen = view === 'feedback' ? 0 : unseenFeedback(data);
-  const bar = (
-    <Tabs
-      value={view}
-      onChange={setView}
-      tabs={[
-        { id: 'barbers', label: <><Ico name="barber" /> {t('barbersTab')}</> },
-        {
-          id: 'feedback',
-          label: (
-            <>
-              <Ico name="stars" /> {t('feedbackTab')}
-              {unseen > 0 && <span className="feedback-tab-dot num">{unseen}</span>}
-            </>
-          ),
-        },
-      ]}
-    />
-  );
-  if (view === 'feedback')
-    return (
-      <div className="space-y-3">
-        {bar}
-        <FeedbackSection data={data} />
-      </div>
-    );
-
   return (
     <div className="space-y-3">
-      {bar}
-      {/* rewards (hidden bonus): choose barbers, min / max – apply daily, today only, or remove */}
-      <RewardsPanel data={data} act={act} />
-      <Button
-        onClick={() =>
-          setEdit({ branch_id: data.branches[0]?.id, commission_rate: alamiConfig.money.defaultCommissionRate, chair_number: 1 })
-        }
-      >
-        <Ico name="plus" /> {t('barber')}
-      </Button>
+      {/* money to hand over in cash comes first: it is the only money step the owner has */}
+      <Handovers data={data} act={act} />
       <div className="grid gap-3 sm:grid-cols-2">
         {data.barbers.map((b) => {
           const off = data.daysOff.find((x) => x.barber_id === b.id && x.start_date <= data.today && x.end_date >= data.today);
+          const offs = data.daysOff.filter((x) => x.barber_id === b.id);
           return (
-            <Card key={b.id} className={cx(b.is_frozen && 'opacity-60')}>
-              <div className="flex items-center gap-2">
+            <Card key={b.id} className={cx('space-y-3', b.is_frozen && 'opacity-60')}>
+              <div className="flex items-center gap-3">
+                <Icon3D name="barber" />
                 <div className="min-w-0 flex-1">
-                  <div className="text-lg font-black"><Ico name="scissors" /> {b.display_name}</div>
-                  <div className="text-xs text-zinc-500">
-                    {branchName[b.branch_id]} · {t('chair', { n: b.chair_number })} · {b.commission_rate}%
+                  <div className="truncate text-xl font-black">{b.display_name}</div>
+                  <div className="text-base text-zinc-500">
+                    {data.branches.length > 1 && `${branchName[b.branch_id]} · `}
+                    {t('chair', { n: b.chair_number })} · {b.commission_rate}%
                   </div>
                 </div>
                 {b.is_frozen && <Badge tone="red">{t('frozen')}</Badge>}
                 {off && <Badge tone="amber"><Ico name="vacation" /> {off.end_date}</Badge>}
               </div>
-              <div className="mt-2 grid grid-cols-2 gap-2 text-sm">
-                <div className={cx('rounded-xl p-2', b.wallet_balance < 0 ? 'bg-red-500/10 text-red-600 dark:text-red-400' : 'bg-emerald-500/10')}>
-                  {t('balance')}
-                  {b.wallet_balance < 0 && ` (${t('negativeBalance')})`}
-                  <div className="num text-end text-lg font-black">{money(b.wallet_balance)}</div>
-                </div>
-                <div className="rounded-xl bg-zinc-100 p-2 dark:bg-zinc-800">
-                  {t('savings')}
-                  <div className="num text-end text-lg font-black">{money(b.saved_rollover_balance)}</div>
-                </div>
+              {/* one balance, the same one he sees in his Bank */}
+              <div className="flex items-center gap-3 rounded-2xl bg-zinc-100 px-4 py-3 dark:bg-zinc-800">
+                <span className="flex-1">
+                  <span className="block text-base font-bold">{t('bankBalanceOf')}</span>
+                  <span className="block text-sm text-zinc-500">{t(b.payout_mode === 'monthly' ? 'payoutMonthly' : b.payout_mode === 'weekly' ? 'payoutWeekly' : 'payoutDaily')}</span>
+                </span>
+                <span className={cx('num text-2xl font-black', b.wallet_balance < 0 && 'text-red-600 dark:text-red-400')}>{money(b.wallet_balance)}</span>
               </div>
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {/* client-side navigation (prefetched); remembers this screen + scroll for the way back */}
-                <Link
-                  href={`/admin/barber/${b.barber_qr_code}`}
-                  onClick={rememberReturn}
-                  className="btn3d btn3d-primary inline-flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-sm font-bold"
-                >
-                  <Ico name="wallet" /> {t('openLedger')}
-                </Link>
-                <Button size="sm" variant="soft" onClick={() => setQr(b)}>
-                  <Ico name="key" /> {t('loginQr')}
+              {Number(b.saved_rollover_balance) > 0 && (
+                <div className="space-y-2 rounded-2xl border border-zinc-300 p-3 dark:border-zinc-700">
+                  <div className="flex items-center justify-between gap-3 text-base font-bold">
+                    <span>{t('savings')}</span>
+                    <span className="num">{money(b.saved_rollover_balance)}</span>
+                  </div>
+                  <Button
+                    variant="soft"
+                    className="w-full"
+                    onClick={async () =>
+                      (await ask({ message: t('savingsBackAsk', { n: b.display_name, a: money(b.saved_rollover_balance) }) })) && act({ type: 'release_savings', id: b.id }).catch(() => null)
+                    }
+                  >
+                    <Ico name="back" /> {t('savingsBack')}
+                  </Button>
+                </div>
+              )}
+              {off && (
+                <Button variant="success" className="w-full" onClick={() => act({ type: 'barber_return_now', id: b.id }).catch(() => null)}>
+                  <Ico name="back" /> {t('returnNow')}
                 </Button>
-                <Button size="sm" variant="soft" onClick={() => setEdit(b)}>
-                  <Ico name="edit" />                 </Button>
-                {off && (
-                  <Button size="sm" variant="success" onClick={() => act({ type: 'barber_return_now', id: b.id }).catch(() => null)}>
-                    <Ico name="back" /> {t('returnNow')}
+              )}
+              <div className="grid grid-cols-2 gap-2">
+                <Link href={`/admin/barber/${b.barber_qr_code}`} onClick={rememberReturn} className="btn3d btn3d-primary inline-flex min-h-14 items-center justify-center gap-2 rounded-xl text-base font-bold">
+                  <Ico name="scissors" /> {t('seeWork')}
+                </Link>
+                <Button variant="soft" className="min-h-14" onClick={() => setEdit(b)}>
+                  <Ico name="edit" /> {t('edit')}
+                </Button>
+              </div>
+              <details>
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center gap-2 text-base font-bold text-zinc-500">
+                  {t('otherActions')} <Ico name="chevron" size={14} className="fold-arrow" />
+                </summary>
+                <div className="grid grid-cols-2 gap-2 pt-2">
+                  <Button variant="soft" onClick={() => setQr(b)}>
+                    <Ico name="key" /> {t('loginQr')}
+                  </Button>
+                  <Button variant="soft" onClick={() => setOffEdit({ barberId: b.id, value: null })}>
+                    <Ico name="vacation" /> {t('addDayOff')}
+                  </Button>
+                  <Button variant="soft" onClick={() => act({ type: 'freeze_barber', id: b.id, frozen: !b.is_frozen }).catch(() => null)}>
+                    <Ico name="lock" /> {b.is_frozen ? t('unfreeze') : t('freeze')}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    className="text-red-600 dark:text-red-400"
+                    onClick={async () => (await ask({ message: `${b.display_name} — ${t('confirmDelete')}`, danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_barber', id: b.id }).catch(() => null)}
+                  >
+                    <Ico name="trash" /> {t('delete')}
+                  </Button>
+                </div>
+                {/* limits saved by the old form: one tap puts him back on the salon's hours */}
+                {(b.work_start || b.work_end || !!b.work_days?.length) && (
+                  <Button
+                    variant="soft"
+                    className="mt-2 w-full"
+                    onClick={async () =>
+                      (await ask({ message: t('followSalonAsk', { n: b.display_name }) })) &&
+                      act({ type: 'upsert_barber', id: b.id, branch_id: b.branch_id, display_name: b.display_name, chair_number: b.chair_number, commission_rate: b.commission_rate, work_start: null, work_end: null, work_days: null }).catch(() => null)
+                    }
+                  >
+                    <Ico name="clock" /> {t('followSalon')}{' '}
+                    {(b.work_start || b.work_end) && <span className="num">({b.work_start?.slice(0, 5) ?? '…'} → {b.work_end?.slice(0, 5) ?? '…'})</span>}
                   </Button>
                 )}
-                <Button size="sm" variant="ghost" onClick={() => act({ type: 'freeze_barber', id: b.id, frozen: !b.is_frozen }).catch(() => null)}>
-                  {b.is_frozen ? t('unfreeze') : t('freeze')}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-red-600"
-                  onClick={async () => (await ask({ message: `${b.display_name} — ${t('confirmDelete')}`, danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_barber', id: b.id }).catch(() => null)}
-                >
-                  <Ico name="trash" />                 </Button>
-              </div>
-              <div className="mt-2 flex items-center gap-2">
-                <button className="inline-flex items-center gap-1 text-xs font-bold text-brand-600 underline dark:text-brand-400" onClick={() => setOffEdit({ barberId: b.id, value: null })}>
-                  <Ico name="vacation" size={12} /> {t('addDayOff')}
-                </button>
-              </div>
-              {data.daysOff
-                .filter((x) => x.barber_id === b.id)
-                .map((x) => (
-                  <div key={x.id} className="mt-2 flex items-center gap-2 text-xs text-zinc-500">
-                    <Ico name="vacation" /> <span className="num">{x.start_date} → {x.end_date}</span> {x.reason}
-                    <button className="ms-auto rounded p-1 hover:text-brand-600" title={t('edit')} aria-label={t('edit')} onClick={() => setOffEdit({ barberId: b.id, value: x })}>
-                      <Ico name="edit" size={12} />
+                {offs.map((x) => (
+                  <div key={x.id} className="mt-2 flex items-center gap-1 text-base">
+                    <Ico name="vacation" className="text-zinc-400" /> <span className="num">{x.start_date} → {x.end_date}</span> <span className="text-zinc-500">{x.reason}</span>
+                    <button className="ms-auto grid h-11 w-11 place-items-center" aria-label={t('edit')} onClick={() => setOffEdit({ barberId: b.id, value: x })}>
+                      <Ico name="edit" />
                     </button>
-                    <ActionButton iconOnly className="text-red-600" onClick={async () => (await ask({ message: t('confirmDelete'), danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_day_off', id: x.id }).catch(() => null)}>
+                    <ActionButton
+                      iconOnly
+                      aria-label={t('delete')}
+                      className="grid h-11 w-11 place-items-center text-red-600"
+                      onClick={async () => (await ask({ message: t('confirmDelete'), danger: true, confirmLabel: t('delete') })) && act({ type: 'delete_day_off', id: x.id }).catch(() => null)}
+                    >
                       <Ico name="x" />
                     </ActionButton>
                   </div>
                 ))}
+              </details>
             </Card>
           );
         })}
       </div>
-
+      <Button
+        size="lg"
+        className="w-full"
+        onClick={() =>
+          setEdit({ branch_id: data.branches[0]?.id, commission_rate: alamiConfig.money.defaultCommissionRate, chair_number: 1 })
+        }
+      >
+        <Ico name="plus" /> {t('addBarber')}
+      </Button>
+      <AttendanceToday data={data} />
+      <RewardsPanel data={data} act={act} />
       {edit && <BarberModal value={edit} data={data} onClose={() => setEdit(null)} act={act} />}
       {offEdit && <DayOffAdminModal barberId={offEdit.barberId} value={offEdit.value} act={act} onClose={() => setOffEdit(null)} />}
       <Modal open={!!qr} onClose={() => setQr(null)} title={`${t('loginQr')} · ${qr?.display_name ?? ''}`}>
@@ -296,9 +284,6 @@ function LoginQr({ barber, act, onDone }: { barber: Barber; act: Act; onDone: ()
         <p className="text-sm text-red-600">{t('setupMigration')}</p>
       )}
       <p className="text-sm text-zinc-500">{t('loginQrHint')}</p>
-      <p className="flex items-center gap-1 text-xs text-zinc-400">
-        <Ico name="info" size={12} /> {t('ledgerQrOwnerHint')}
-      </p>
       <Button
         size="sm"
         variant="danger"
@@ -310,8 +295,8 @@ function LoginQr({ barber, act, onDone }: { barber: Barber; act: Act; onDone: ()
   );
 }
 
-function BarberModal({ value, data, onClose, act }: { value: Partial<Barber> & { pin?: string }; data: AdminData; onClose: () => void; act: Act }) {
-  const { t } = usePrefs();
+function BarberModal({ value, data, onClose, act }: { value: Partial<Barber> & { pin?: string; bank_pin?: string }; data: AdminData; onClose: () => void; act: Act }) {
+  const { t, toast } = usePrefs();
   const [f, setF] = useState(value);
   const set = (k: string, v: unknown) => setF((x) => ({ ...x, [k]: v }));
   const [bonusOn, setBonusOn] = useState(false);
@@ -351,6 +336,49 @@ function BarberModal({ value, data, onClose, act }: { value: Partial<Barber> & {
           <Input type="password" inputMode="numeric" value={f.pin ?? ''} onChange={(e) => set('pin', e.target.value)} dir="ltr" autoComplete="new-password" />
         </Field>
 
+        {/* the bank: its own link, ID and password (given to the barber by the owner) */}
+        <div className="space-y-3 rounded-2xl border border-zinc-300 p-3 dark:border-zinc-700">
+          <div>
+            <div className="font-black">{t('bkTitle')}</div>
+            <p className="text-sm text-zinc-500">{t(f.has_bank_password ? 'bankAccessSet' : 'bankAccessHint')}</p>
+          </div>
+          <Field label={t('payoutMode')}>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(['daily', 'weekly', 'monthly'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={(f.payout_mode ?? 'daily') === m}
+                  onClick={() => set('payout_mode', m)}
+                  className={cx('min-h-12 rounded-xl text-base font-bold', (f.payout_mode ?? 'daily') === m ? 'bg-brand-500 text-zinc-950' : 'bg-zinc-200 dark:bg-zinc-800')}
+                >
+                  {t(m === 'daily' ? 'payoutDaily' : m === 'weekly' ? 'payoutWeekly' : 'payoutMonthly')}
+                </button>
+              ))}
+            </div>
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={t('bankId')}>
+              <Input value={f.bank_login ?? ''} onChange={(e) => set('bank_login', e.target.value)} placeholder={f.display_name ?? ''} maxLength={40} autoComplete="off" />
+            </Field>
+            <Field label={t('bankPassword')}>
+              <Input value={f.bank_pin ?? ''} onChange={(e) => set('bank_pin', e.target.value)} placeholder={f.has_bank_password ? '••••' : ''} maxLength={40} dir="ltr" autoComplete="off" />
+            </Field>
+          </div>
+          <Button
+            variant="soft"
+            className="w-full"
+            onClick={() =>
+              navigator.clipboard
+                .writeText(`${window.location.origin}/bank`)
+                .then(() => toast(t('copied')))
+                .catch(() => toast(`${window.location.origin}/bank`, 'info'))
+            }
+          >
+            <Ico name="copy" /> {t('copyBankLink')}
+          </Button>
+        </div>
+
         {/* Hidden bonus right in the Add Barber flow (editable later from the barber's wallet) */}
         {!f.id && (
           <div className="space-y-3 rounded-2xl border border-violet-500/40 bg-violet-500/5 p-3">
@@ -380,6 +408,10 @@ function BarberModal({ value, data, onClose, act }: { value: Partial<Barber> & {
             act({
               type: 'upsert_barber',
               ...f,
+              // hours and days belong to the barber (his own schedule screen): never sent from here
+              work_start: undefined,
+              work_end: undefined,
+              work_days: undefined,
               ...(!f.id ? { bonus: { active: bonusOn, min: Number(bonusMin), max: Number(bonusMax) } } : {}),
             })
               .then(onClose)

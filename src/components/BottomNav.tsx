@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { cx } from '@/lib/format';
-import { Icon3D, type IconName, type Tone } from './Icon';
+import { Ico, type IconName, type Tone } from './Icon';
 
 export interface NavItem<T extends string> {
   id: T;
@@ -13,7 +13,7 @@ export interface NavItem<T extends string> {
 }
 
 /**
- * Fixed bottom navigation with 3D icon tiles (barber + owner views).
+ * Fixed bottom navigation (barber + owner views).
  * Fits up to ~7 items on a phone; on wide screens it is centered and capped.
  */
 export function BottomNav<T extends string>({ items, value, onChange }: { items: NavItem<T>[]; value: T; onChange: (v: T) => void }) {
@@ -28,11 +28,14 @@ export function BottomNav<T extends string>({ items, value, onChange }: { items:
               onClick={() => onChange(x.id)}
               aria-current={active ? 'page' : undefined}
               className={cx(
-                'relative flex min-w-0 flex-col items-center gap-1 px-0.5 py-2 text-[10px] font-bold transition sm:text-[11px]',
-                active ? 'text-zinc-900 dark:text-white' : 'text-zinc-500 opacity-70 hover:opacity-100',
+                'relative flex min-h-[72px] min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-2 font-bold transition',
+                items.length > 5 ? 'text-[10px] sm:text-xs' : 'text-xs sm:text-sm',
+                active ? 'text-zinc-950 dark:text-white' : 'text-zinc-500',
               )}
             >
-              <Icon3D name={x.icon} tone={active ? x.tone : 'zinc'} size="sm" className={cx('transition-transform', active && 'scale-110')} />
+              <span className={cx('grid h-9 place-items-center rounded-full transition-colors', items.length > 5 ? 'w-11' : 'w-14', active && 'bg-brand-500 text-zinc-950')}>
+                <Ico name={x.icon} size={20} />
+              </span>
               <span className="w-full truncate text-center">{x.label}</span>
               {!!x.badge && (
                 <span className="num absolute end-1/2 top-1 me-[-22px] min-w-[18px] rounded-full bg-red-500 px-1 text-[10px] font-black leading-[18px] text-white">

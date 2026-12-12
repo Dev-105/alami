@@ -43,6 +43,8 @@ export interface LoyaltyInfo {
   feedbackDone: boolean;
   /** points of the visit itself (+15 after every completed cut) */
   visitCoins?: number;
+  /** owner's switch (absent in old cached copies = ON) */
+  points?: boolean;
   coinsAwarded: number | null;
   paidMismatch: boolean;
   canFeedback: boolean;
@@ -470,7 +472,7 @@ function GameStage({ play: playFn, game, onClose }: { play: PlayFn; game: Public
 }
 
 /* ---- 3D wheel: real segments from the game; spins and stops on the drawn segment */
-const WHEEL_GOLD = ['#f59e0b', '#fbbf24', '#d97706', '#fcd34d'];
+const WHEEL_GOLD = ['#d4a537', '#e3bd52', '#a87f1f', '#f0d27a'];
 const WHEEL_BLACK = ['#1c1917', '#292524', '#0c0a09', '#3a3330'];
 function Wheel3D({ segments, result, busy, onSpin, onDone }: { segments: { label: string; win: boolean }[]; result: PlayResult | null; busy: boolean; onSpin: () => void; onDone: () => void }) {
   const { t } = usePrefs();
@@ -530,14 +532,14 @@ function Wheel3D({ segments, result, busy, onSpin, onDone }: { segments: { label
                   <path
                     d={`M0 0 L${96 * Math.cos(a0)} ${96 * Math.sin(a0)} A96 96 0 ${big} 1 ${96 * Math.cos(a1)} ${96 * Math.sin(a1)} Z`}
                     fill={s.win ? WHEEL_GOLD[i % WHEEL_GOLD.length] : WHEEL_BLACK[i % WHEEL_BLACK.length]}
-                    stroke="#fde68a"
+                    stroke="#f5e2a8"
                     strokeWidth="1.2"
                   />
                   <text
                     x={60 * Math.cos(mid)}
                     y={60 * Math.sin(mid)}
                     transform={`rotate(${(i + 0.5) * seg + ((i + 0.5) * seg > 90 && (i + 0.5) * seg < 270 ? 180 : 0)} ${60 * Math.cos(mid)} ${60 * Math.sin(mid)})`}
-                    fill={s.win ? '#1c1917' : '#fde68a'}
+                    fill={s.win ? '#1c1917' : '#f5e2a8'}
                     fontSize={n > 6 ? 8.5 : 10.5}
                     fontWeight="900"
                     textAnchor="middle"
@@ -692,7 +694,7 @@ export function LoyaltyPanel({ code, info, onChange }: { code: string; info: Loy
 
   return (
     <>
-      {info.canFeedback && !info.feedbackDone && <FeedbackCard code={code} onDone={onChange} />}
+      {info.canFeedback && !info.feedbackDone && <FeedbackCard code={code} points={info.points !== false} onDone={onChange} />}
       {!!info.visitCoins && info.visitCoins > 0 && (
         <Card className="anim-pop reward-card text-center font-black">
           <Ico name="coin" /> {t('visitCoinsEarned', { n: info.visitCoins })}
@@ -735,7 +737,7 @@ export function LoyaltyPanel({ code, info, onChange }: { code: string; info: Loy
                       </div>
                       {p.description && <p className="text-xs text-zinc-500">{p.description}</p>}
                       <div className="mt-2 h-2 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                        <div className="h-full rounded-full bg-gradient-to-l from-amber-400 to-orange-500 transition-all duration-700" style={{ width: `${pct}%` }} />
+                        <div className="h-full rounded-full bg-gradient-to-l from-amber-400 to-amber-600 transition-all duration-700" style={{ width: `${pct}%` }} />
                       </div>
                       <div className="mt-1 flex items-center justify-between text-xs">
                         <span className="num font-bold">
@@ -773,7 +775,7 @@ export function LoyaltyPanel({ code, info, onChange }: { code: string; info: Loy
   );
 }
 
-function FeedbackCard({ code, onDone }: { code: string; onDone: () => void }) {
+function FeedbackCard({ code, points, onDone }: { code: string; points: boolean; onDone: () => void }) {
   const { t, toast, errText } = usePrefs();
   const [rating, setRating] = useState<number | null>(null);
   const [paid, setPaid] = useState('');
@@ -783,7 +785,7 @@ function FeedbackCard({ code, onDone }: { code: string; onDone: () => void }) {
       <h2 className="flex items-center gap-2 text-lg font-extrabold">
         <Icon3D name="stars" tone="amber" size="sm" /> {t('feedbackTitle')}
       </h2>
-      <p className="text-xs text-zinc-500">{t('feedbackHint')}</p>
+      <p className="text-sm text-zinc-500">{t(points ? 'feedbackHint' : 'feedbackHintPlain')}</p>
       {/* 3 clear faces: not satisfied / so-so / satisfied */}
       <div className="text-sm font-bold">{t('satisfactionAsk')}</div>
       <SatisfactionPicker value={rating} onChange={setRating} />

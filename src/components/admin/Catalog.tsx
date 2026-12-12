@@ -22,8 +22,9 @@ export function CatalogPanel({ data, act }: { data: AdminData; act: Act }) {
   const offers = data.offers.filter((o) => o.branch_id === branchId);
   const names = dayNames(lang);
 
+  const points = data.settings?.points_enabled !== false;
   // Offers & services · Games · Points store (one section, three views)
-  const sections = (
+  const sections = points && (
     <Tabs<'catalog' | 'games' | 'store'>
       value={view}
       onChange={setView}
@@ -34,14 +35,14 @@ export function CatalogPanel({ data, act }: { data: AdminData; act: Act }) {
       ]}
     />
   );
-  if (view === 'games')
+  if (points && view === 'games')
     return (
       <div className="space-y-4">
         {sections}
         <GamesAdmin data={data} act={act} />
       </div>
     );
-  if (view === 'store')
+  if (points && view === 'store')
     return (
       <div className="space-y-4">
         {sections}

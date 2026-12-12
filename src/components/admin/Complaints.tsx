@@ -60,7 +60,7 @@ export function ComplaintsPanel({ data, seenBefore }: { data: AdminData; seenBef
                   </div>
                   <div>
                     <span className="text-xs text-zinc-500">{t('complaintAgainst')}: </span>
-                    <span className="font-black text-red-600 dark:text-red-400">{names[c.barber_id ?? ''] ?? '—'}</span>
+                    <span className="font-black text-red-600 dark:text-red-400">{names[c.barber_id ?? ''] ?? c.barber_name ?? '—'}</span>
                   </div>
                 </div>
                 {fresh && (

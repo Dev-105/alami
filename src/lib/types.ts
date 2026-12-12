@@ -16,6 +16,12 @@ export interface Branch {
   is_active: boolean;
 }
 
+/** [start, end] 'HH:MM' per weekday (0 = Sunday); `pin` = today's hours, kept when he edits them. */
+export interface DayHours {
+  days: Record<string, [string, string]>;
+  pin?: { date: string; h: [string, string] | null };
+}
+
 export interface Barber {
   id: string;
   branch_id: string;
@@ -31,6 +37,17 @@ export interface Barber {
   saved_rollover_balance: number;
   /** Barber-chosen waiting time for a called client (migration 004). */
   grace_minutes?: number;
+  /** migration 016 – own working hours (empty = the salon's, every day) */
+  work_start?: string | null;
+  work_end?: string | null;
+  work_days?: number[] | null;
+  extra_work_date?: string | null;
+  /** migration 017 – the barber's own hours per weekday, inside the owner's timeframe */
+  day_hours?: DayHours | null;
+  /** migration 018 – bank sign-in (owner screens only) and how he is paid */
+  bank_login?: string | null;
+  has_bank_password?: boolean;
+  payout_mode?: 'daily' | 'weekly' | 'monthly';
   /** Only sent to the owner: secret for the barber's quick-login QR. */
   login_token?: string;
 }
@@ -125,6 +142,8 @@ export interface QueueTicket {
   paid_claim?: number | null;
   paid_mismatch?: boolean;
   coins_awarded?: number | null;
+  /** migration 016: closed by the app (forgotten Start / Finish) */
+  auto_closed?: boolean;
 }
 
 export type GameKind = 'wheel' | 'raffle' | 'scratch' | 'quiz' | 'giftbox';

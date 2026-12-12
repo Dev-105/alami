@@ -34,6 +34,8 @@ export default function StorePage() {
           </Card>
         ) : !data ? (
           <Spinner />
+        ) : data.off ? (
+          <Card className="text-center text-lg font-bold">{t('storeOff')}</Card>
         ) : !data.hasPhone ? (
           <Card className="text-center font-bold">{t('storeNeedsPhone')}</Card>
         ) : (
@@ -64,7 +66,7 @@ export default function StorePage() {
                       </div>
                       {p.description && <p className="text-xs text-zinc-500">{p.description}</p>}
                       <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                        <div className="h-full rounded-full bg-gradient-to-l from-amber-400 to-orange-500 transition-all duration-700" style={{ width: `${pct}%` }} />
+                        <div className="h-full rounded-full bg-gradient-to-l from-amber-400 to-amber-600 transition-all duration-700" style={{ width: `${pct}%` }} />
                       </div>
                       <div className="mt-2 flex items-center justify-between gap-2 text-xs">
                         <span className="num font-bold">

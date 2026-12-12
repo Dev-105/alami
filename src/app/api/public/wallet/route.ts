@@ -1,5 +1,6 @@
 import { handler, HttpError, ok, str } from '@/lib/server/http';
 import { db } from '@/lib/server/supabase';
+import { getFeatures } from '@/lib/server/features';
 import type { StoreProduct } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -12,6 +13,8 @@ export const dynamic = 'force-dynamic';
 export const GET = handler(async (req: Request) => {
   const code = str(new URL(req.url).searchParams.get('ticket'), 20).toUpperCase();
   if (!/^[A-Z0-9]{6,12}$/.test(code)) throw new HttpError(400, 'BAD_REQUEST');
+  // points switched off by the owner: no balance, no store (nothing is deleted)
+  if (!(await getFeatures()).points) return ok({ ready: false, off: true, hasPhone: false, coins: null, products: [], redemptions: [] });
   const t = await db().from('queue_tickets').select('id,branch_id,customer_id').eq('ticket_code', code).maybeSingle();
   if (t.error || !t.data) throw new HttpError(404, 'NOT_FOUND');
   const ticket = t.data as { id: string; branch_id: string; customer_id: string | null };

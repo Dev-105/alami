@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { TopBar } from '@/components/TopBar';
+import { BrandLogo } from '@/components/Brand';
 import { usePrefs } from '@/components/Providers';
 import { NetworkBanner } from '@/components/NetworkBanner';
 import { Card, Spinner } from '@/components/ui';
@@ -24,14 +25,13 @@ interface BranchLite {
 
 export default function Home() {
   const { t, lang } = usePrefs();
-  // manual only (no background polling): the list rarely changes
-  const live = useLiveData<{ branches: BranchLite[] }>('/api/public/branches', { snapshotKey: 'branches', manualOnly: true });
+  const live = useLiveData<{ branches: BranchLite[] }>('/api/public/branches', { snapshotKey: 'branches' });
   const [mine, setMine] = useState<MyTicket[]>([]);
   useEffect(() => setMine(getVisibleTickets()), []);
   // barber / owner buttons only on a device where that space was already used (customers never see them)
   const [staff, setStaff] = useState<StaffRole[]>([]);
   useEffect(() => setStaff(staffDeviceRoles()), []);
-  // hidden staff entry: 20 taps on the scissors icon at the top reveal both spaces
+  // hidden staff entry: 20 taps on the logo at the top reveal both spaces
   // (a normal tap does nothing; taps more than 3 s apart start the count again)
   const taps = useRef({ n: 0, at: 0 });
   const secretTap = () => {
@@ -48,18 +48,13 @@ export default function Home() {
     <>
       <TopBar />
       <main className="mx-auto max-w-3xl px-4 py-6">
-        <NetworkBanner variant="client" offline={live.offline && !live.data} onRetry={live.refresh} cooldownLeft={live.cooldownLeft} />
+        <NetworkBanner variant="client" offline={live.offline && !live.data} onRetry={live.refresh} />
 
-        <section className="mb-6 rounded-3xl bg-gradient-to-br from-zinc-900 to-zinc-800 p-6 text-white shadow-lg dark:from-zinc-900 dark:to-black">
-          <div className="text-sm font-bold text-brand-400">{alamiConfig.brand.name}</div>
-          <h1 className="mt-2 flex items-center gap-3 text-3xl font-black">
-            {/* same icon as before – no visible button; 20 taps open the staff choice */}
-            <span onClick={secretTap} className="select-none" style={{ WebkitTapHighlightColor: 'transparent' }}>
-              <Icon3D name="scissors" size="lg" />
-            </span>
-            {alamiConfig.brand.nameAr}
-          </h1>
-          <p className="mt-2 text-zinc-300">{alamiConfig.brand.tagline[lang]}</p>
+        <section className="mb-7 card px-6 !pb-7 text-center">
+          {/* the shop's logo – no visible button; 20 taps open the staff choice */}
+          <BrandLogo onClick={secretTap} className="mx-auto w-full max-w-[300px]" />
+          <h1 className="text-4xl font-extrabold">{alamiConfig.brand.nameAr}</h1>
+          <p className="mt-1.5 text-lg text-zinc-500">{alamiConfig.brand.tagline[lang]}</p>
         </section>
 
         {mine.length > 0 && (

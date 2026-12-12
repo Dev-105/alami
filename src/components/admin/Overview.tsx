@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { rememberReturn } from '@/lib/walletNav';
 import { useEffect, useMemo, useState } from 'react';
 import { usePrefs } from '@/components/Providers';
-import { Badge, Card, Select, Spinner, Stat, Tabs } from '@/components/ui';
+import { Badge, Card, Fold, Select, Spinner, Tabs } from '@/components/ui';
 import { useLiveData } from '@/lib/hooks';
 import { alamiConfig } from '@/config/alami.config';
 import { fmtTime, minToTime, monthStart, timeToMin, weekStart } from '@/lib/time';
@@ -11,8 +11,9 @@ import { cx, money } from '@/lib/format';
 import { addTotals, archiveTotals, groupBy, totals, type Totals } from '@/lib/stats';
 import { nameMaps, type AdminData, type ReportData } from './shared';
 import { Ico, Icon3D } from '../Icon';
+import { unseenFeedback } from './Feedback';
 import { BarChart, HBarList, StackBar } from '../charts';
-import { DayIndicator, LiveStatusBadge } from '../LiveStatus';
+import { LiveStatusBadge } from '../LiveStatus';
 
 type Period = 'daily' | 'weekly' | 'monthly' | 'yearly';
 const VIEW_KEY = 'alami-owner-overview-view';
@@ -25,7 +26,7 @@ export function rangeFor(period: Period, today: string): { from: string; to: str
   return { from: `${today.slice(0, 4)}-01-01`, to: today };
 }
 
-export function Overview({ data }: { data: AdminData }) {
+export function Overview({ data, go }: { data: AdminData; go: (x: 'barbers' | 'expenses' | 'feedback' | 'catalog') => void }) {
   const { t } = usePrefs();
   const [period, setPeriod] = useState<Period>('daily');
   const [branchId, setBranchId] = useState('');
@@ -54,8 +55,6 @@ export function Overview({ data }: { data: AdminData }) {
   const bId = qBranch;
   const live = useLiveData<ReportData>(`/api/admin/report?from=${from}&to=${to}${qBranch ? `&branchId=${qBranch}` : ''}`, {
     snapshotKey: `admin-report:${from}:${to}:${qBranch || 'all'}`,
-    cooldownSec: alamiConfig.timing.ownerLockSeconds,
-    manualOnly: true,
   });
   const report = live.data;
   // The dashboard's refresh button (header) refreshes these stats too.
@@ -116,59 +115,49 @@ export function Overview({ data }: { data: AdminData }) {
   }, [report, period, data.today, bId, data.branches]);
 
 
+  const pocket = data.expenses.filter((e) => e.paid_by === 'barber_pocket' && !e.reimbursed && !e.deleted_at).length;
+  // what waits for the owner: one tap goes straight to it, nothing shown when all is done
+  const todo = (
+    [
+      { go: 'barbers', icon: 'cash', label: t('todoHandover'), n: data.handovers?.length ?? 0 },
+      { go: 'expenses', icon: 'cart', label: t('todoPocket'), n: pocket },
+      { go: 'feedback', icon: 'stars', label: t('todoFeedback'), n: unseenFeedback(data) },
+      { go: 'catalog', icon: 'gift', label: t('todoRedeem'), n: data.redemptions?.length ?? 0 },
+    ] as const
+  ).filter((x) => x.n > 0);
+
   return (
     <div className="space-y-4">
-      {/* Live */}
-      <Card>
-        <h2 className="flex items-center gap-2 mb-3 text-lg font-extrabold"><Icon3D name="live" size="sm" /> {t('liveNow')}</h2>
-        <DayIndicator className="mb-3" />
-        <div className="grid gap-3 sm:grid-cols-2">
-          {data.branches
-            .filter((b) => b.is_active)
-            .map((b) => (
-              <div key={b.id} className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
-                <div className="mb-2 font-black"><Ico name="shop" /> {b.name}</div>
-                <ul className="space-y-1 text-sm">
-                  {(data.live[b.id] || []).map((x) => (
-                    <li key={x.id} className="flex items-center gap-2">
-                      {qrById[x.id] ? (
-                        <Link href={`/admin/barber/${qrById[x.id]}`} onClick={rememberReturn} className="flex flex-1 items-center gap-1 font-bold hover:text-brand-600 dark:hover:text-brand-400">
-                          {x.display_name} <Ico name="wallet" size={12} className="opacity-50" />
-                        </Link>
-                      ) : (
-                        <span className="flex-1 font-bold">{x.display_name}</span>
-                      )}
-                      {!x.available && <Badge tone="zinc">{t('hiddenToday')}</Badge>}
-                      <LiveStatusBadge b={x} />
-                      <span className="text-zinc-500">
-                        <Ico name="people" /> {x.waitingCount} · <span className="num">{fmtTime(x.nextFreeAt)}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-        </div>
-      </Card>
+      {todo.length > 0 && (
+        <Card className="space-y-2 border-2 border-brand-500">
+          <h2 className="text-lg font-black">{t('todoTitle')}</h2>
+          {todo.map((x) => (
+            <button key={x.go} onClick={() => go(x.go)} className="flex min-h-14 w-full items-center gap-3 rounded-2xl bg-zinc-100 px-3 text-start dark:bg-zinc-800">
+              <Icon3D name={x.icon} tone="amber" size="sm" />
+              <span className="min-w-0 flex-1 text-lg font-bold">{x.label}</span>
+              <span className="num grid h-8 min-w-8 place-items-center rounded-full bg-red-600 px-2 font-black text-white">{x.n}</span>
+            </button>
+          ))}
+        </Card>
+      )}
 
-      {/* Stats */}
-      <div className="flex flex-wrap items-center gap-2">
-        <Tabs
-          value={period}
-          onChange={setPeriod}
-          tabs={[
-            { id: 'daily', label: t('daily') },
-            { id: 'weekly', label: t('weekly') },
-            { id: 'monthly', label: t('monthly') },
-            { id: 'yearly', label: t('yearly') },
-          ]}
-        />
-        {merged ? (
-          <span className="chip bg-brand-500 px-3 py-1.5 text-xs font-black text-zinc-950">
-            <Ico name="shop" size={12} /> {t('unifiedProject')}
-          </span>
-        ) : (
-          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)} className="w-auto">
+      <Tabs
+        value={period}
+        onChange={setPeriod}
+        tabs={[
+          { id: 'daily', label: t('today') },
+          { id: 'weekly', label: t('weekly') },
+          { id: 'monthly', label: t('monthly') },
+          { id: 'yearly', label: t('yearly') },
+        ]}
+      />
+      {merged ? (
+        <p className="text-center text-base font-bold text-zinc-500">
+          <Ico name="shop" size={14} /> {t('unifiedProject')}
+        </p>
+      ) : (
+        data.branches.length > 1 && (
+          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)} aria-label={t('branch')}>
             <option value="">{t('allBranches')}</option>
             {data.branches.map((b) => (
               <option key={b.id} value={b.id}>
@@ -176,30 +165,75 @@ export function Overview({ data }: { data: AdminData }) {
               </option>
             ))}
           </Select>
-        )}
-        <span className="num text-sm text-zinc-500">
-          {from} → {to}
-        </span>
-      </div>
+        )
+      )}
 
       {!stats ? (
         <Spinner />
       ) : (
-        <>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Stat label={t('revenue')} value={money(stats.tot.revenue)} tone="amber" />
-            <Stat label={t('commission')} value={money(stats.tot.commission)} />
-            <Stat label={t('shopShare')} value={money(stats.tot.shopShare)} />
-            <Stat label={t('expenses')} value={money(stats.tot.expenses)} tone="red" />
-            <Stat label={merged ? t('netProfitMerged') : t('netProfit')} value={money(stats.tot.net)} tone={stats.tot.net < 0 ? 'red' : 'green'} />
-            <Stat label={t('bonus_short')} value={money(stats.tot.bonus)} />
-            <Stat label={t('transactions')} value={stats.tot.count} />
-            {stats.openCredit > 0 && <Stat label={t('creditOpenStat')} value={money(stats.openCredit)} tone="red" />}
-            {stats.openCredit > 0 && <Stat label={t('collectedStat')} value={money(stats.tot.revenue - stats.openCredit)} tone="green" />}
+        <Card className="space-y-4">
+          {/* the one number that matters, then where it comes from */}
+          <div className="text-center">
+            <div className="text-lg font-bold text-zinc-500">{t('ownerKeeps')}</div>
+            <div className={cx('num text-5xl font-black', stats.tot.net < 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400')}>{money(stats.tot.net)}</div>
           </div>
+          <ul className="divide-y divide-zinc-200 text-lg dark:divide-zinc-800">
+            {(
+              [
+                ['cash', t('moneyIn'), money(stats.tot.revenue), ''],
+                ['scissors', t('forBarbers'), `− ${money(Number(stats.tot.commission) + Number(stats.tot.bonus))}`, ''],
+                ['cart', t('expenses'), `− ${money(stats.tot.expenses)}`, ''],
+                ['people', t('customersDone'), String(stats.tot.count), 'text-zinc-500'],
+              ] as const
+            ).map(([icon, label, v, c]) => (
+              <li key={label} className={cx('flex items-center gap-3 py-2.5', c)}>
+                <Ico name={icon} size={20} className="text-zinc-400" />
+                <span className="flex-1 font-semibold">{label}</span>
+                <span className="num font-black" dir="ltr">{v}</span>
+              </li>
+            ))}
+          </ul>
+          {stats.openCredit > 0 && (
+            <p className="rounded-2xl bg-red-500/10 p-3 text-base font-bold text-red-700 dark:text-red-300">
+              {t('creditOpenStat')}: <span className="num">{money(stats.openCredit)}</span>
+            </p>
+          )}
+        </Card>
+      )}
 
+      {/* Live */}
+      <Card>
+        <h2 className="mb-1 flex items-center gap-2 text-lg font-extrabold"><Icon3D name="live" tone="green" size="sm" /> {t('liveNow')}</h2>
+        {data.branches
+          .filter((b) => b.is_active)
+          .map((b) => (
+            <div key={b.id}>
+              {data.branches.length > 1 && <div className="pt-3 text-base font-bold text-zinc-500">{b.name}</div>}
+              <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                {(data.live[b.id] || []).map((x) => (
+                  <li key={x.id}>
+                    <Link href={qrById[x.id] ? `/admin/barber/${qrById[x.id]}` : '#barbers'} onClick={rememberReturn} className="flex min-h-16 items-center gap-3 py-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-lg font-black">{x.display_name}</span>
+                        <span className="mt-0.5 block">{x.available ? <LiveStatusBadge b={x} /> : <Badge>{t('hiddenToday')}</Badge>}</span>
+                      </span>
+                      <span className="text-end text-base text-zinc-500">
+                        <Ico name="people" /> <b className="num text-xl text-zinc-900 dark:text-zinc-100">{x.waitingCount}</b>
+                      </span>
+                      <Ico name="chevron" size={16} className="rotate-90 text-zinc-400" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+      </Card>
+
+      {stats && (
+        <Fold icon="chart" tone="sky" title={t('allDetails')}>
+          <div className="space-y-6">
           {/* Charts: activity, revenue trend, money split, per barber */}
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid gap-6 lg:grid-cols-2">
             <Card>
               <h3 className="mb-4 flex items-center gap-2 font-extrabold">
                 <Icon3D name="clock" tone="sky" size="sm" /> {t('byHour')}
@@ -287,7 +321,8 @@ export function Overview({ data }: { data: AdminData }) {
               </table>
             </div>
           </Card>
-        </>
+          </div>
+        </Fold>
       )}
     </div>
   );

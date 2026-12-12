@@ -57,6 +57,9 @@ export interface AdminData {
   settings?: Record<string, unknown>;
   /** migration 015: customer complaints (null = not run) */
   complaints?: Complaint[] | null;
+  /** migration 016: balances barbers sent to the owner, waiting for the cash */
+  handovers?: { id: string; from_barber: string; amount: number; created_at: string }[];
+  attendance?: { barber_id: string; check_in_at: string; minutes: number; kind: 'on_time' | 'late' | 'early'; amount: number; refunded_at: string | null }[];
   /** customer reviews (المراجعات) with the recorded price */
   reviews?: Review[];
 }
@@ -118,6 +121,8 @@ export interface Complaint {
   description: string;
   status: 'open' | 'resolved';
   created_at: string;
+  /** only on items saved on this phone */
+  barber_name?: string;
   ticket?: { client_phone: string | null; queue_number: number; ticket_code: string; service_date: string } | null;
 }
 
@@ -134,4 +139,6 @@ export interface Review {
   service_date: string;
   finished_at: string | null;
   recorded: number | null;
+  /** only on items saved on this phone */
+  barber_name?: string;
 }

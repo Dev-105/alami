@@ -10,6 +10,7 @@ import { applyCoins, ensureCustomer, serviceCoins } from '@/lib/server/loyalty';
 import { confirmRedemption } from '@/lib/server/redemptions';
 import { settleCredit } from '@/lib/server/credit';
 import { clearSettingsCache } from '@/lib/server/settings';
+import { getFeatures } from '@/lib/server/features';
 import { DEFAULT_OFFER_KEYS, DEFAULT_SERVICE_KEYS, presetPayload } from '@/config/presets';
 
 export const dynamic = 'force-dynamic';
@@ -34,6 +35,12 @@ async function notifyLatestWallet(barberId: string, onlyType?: string) {
   const row = data?.[0] as { id: string; type: string; amount: number; balance_after: number; reason: string | null } | undefined;
   if (!row) return;
   await notify({ barberId }, messages.wallet(row.type, Number(row.amount), Number(row.balance_after), row.reason), `wallet:${row.id}`);
+}
+
+/** Two barbers can't share one bank ID. */
+function loginFree<T extends { error: { message: string } | null }>(r: T): T {
+  if (r.error && /barbers_bank_login_key/.test(r.error.message)) throw new HttpError(409, 'BANK_LOGIN_TAKEN');
+  return r;
 }
 
 async function bumpSession(barberId: string) {
@@ -86,19 +93,38 @@ export const POST = handler(async (req: Request) => {
         commission_rate: Math.min(100, Math.max(0, numv(body.commission_rate))),
       };
       if (!row.branch_id || !row.display_name || !Number.isFinite(row.commission_rate)) throw new HttpError(400, 'BAD_REQUEST');
+      // own working hours (migration 016): empty = the salon's hours / every day
+      if ('work_start' in body || 'work_end' in body || 'work_days' in body) {
+        const tm = (v: unknown) => (/^\d{2}:\d{2}/.test(str(v, 8)) ? str(v, 8).slice(0, 5) : null);
+        const days = Array.isArray(body.work_days) ? [...new Set(body.work_days.map(Number).filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6))] : [];
+        const hours = { work_start: tm(body.work_start), work_end: tm(body.work_end), work_days: days.length && days.length < 7 ? days : null };
+        if (hours.work_start && hours.work_start === hours.work_end) throw new HttpError(400, 'BAD_REQUEST');
+        const probe = await db().from('barbers').select('work_start').limit(1);
+        if (!probe.error) Object.assign(row, hours);
+        else if (hours.work_start || hours.work_end || hours.work_days) throw new HttpError(503, 'MIGRATION_016_REQUIRED');
+      }
+      // bank sign-in + how he is paid (migration 018)
+      const bankPin = str(body.bank_pin, 40);
+      if (bankPin && bankPin.length < 4) throw new HttpError(400, 'PIN_TOO_SHORT');
+      const hasBank = !(await db().from('barbers').select('bank_login').limit(1)).error;
+      if (hasBank) {
+        if ('bank_login' in body) Object.assign(row, { bank_login: str(body.bank_login, 40) || null });
+        if (['daily', 'weekly', 'monthly'].includes(body.payout_mode)) Object.assign(row, { payout_mode: body.payout_mode });
+      } else if (bankPin || str(body.bank_login, 40) || (body.payout_mode && body.payout_mode !== 'daily')) throw new HttpError(503, 'MIGRATION_018_REQUIRED');
       const pin = str(body.pin, 20);
       let barberId = id;
       if (id) {
-        must(await db().from('barbers').update(row).eq('id', id).select('id'));
+        must(loginFree(await db().from('barbers').update(row).eq('id', id).select('id')));
       } else {
         if (pin.length < 4) throw new HttpError(400, 'PIN_TOO_SHORT');
-        const created = must(await db().from('barbers').insert({ ...row, pin_hash: 'x' }).select('id').single()) as { id: string };
+        const created = must(loginFree(await db().from('barbers').insert({ ...row, pin_hash: 'x' }).select('id').single())) as { id: string };
         barberId = created.id;
       }
       if (pin) {
         must(await db().rpc('set_barber_pin', { p_barber_id: barberId, p_pin: pin }));
         if (id) await bumpSession(id); // new PIN logs the barber out everywhere
       }
+      if (bankPin) must(await db().rpc('set_bank_password', { p_barber: barberId, p_pass: bankPin }));
       // Hidden bonus set directly in the Add Barber form (same rule the wallet screen edits later)
       if (body.bonus && typeof body.bonus === 'object') {
         const min = Math.max(0, numv(body.bonus.min) || 0);
@@ -111,6 +137,15 @@ export const POST = handler(async (req: Request) => {
         );
       }
       return ok({ ok: true, id: barberId });
+    }
+    case 'handover_resolve': {
+      // "تسليم رصيد": the owner gave the cash to the barber, or sends the balance back to his bank
+      const status = body.status === 'returned' ? 'returned' : 'paid';
+      const r = await db().rpc('bank_handover_resolve', { p_id: id, p_status: status });
+      const row = must(r) as { from_barber: string; amount: number };
+      if (status === 'paid') await notify({ barberId: row.from_barber }, messages.handoverPaid(Number(row.amount)), `handover-paid:${id}`);
+      else await notifyLatestWallet(row.from_barber, 'handover_return');
+      return ok({ ok: true });
     }
     case 'delete_barber': {
       must(await db().from('barbers').update({ is_active: false }).eq('id', id!).select('id'));
@@ -243,6 +278,22 @@ export const POST = handler(async (req: Request) => {
     case 'resolve_complaint': {
       const r = await db().from('complaints').update({ status: 'resolved', resolved_at: new Date().toISOString() }).eq('id', id!).select('id');
       if (r.error) throw new HttpError(503, 'MIGRATION_015_REQUIRED');
+      return ok({ ok: true });
+    }
+    case 'clear_feedback': {
+      // Exactly the items the owner's phone already saved. Complaints: the rows go. Reviews live on
+      // the ticket: their text goes, and coins_awarded stays set so the customer can't review (and
+      // collect points) twice. Reviews waiting for a points decision (paid_mismatch) are kept.
+      const list = (v: unknown) => (Array.isArray(v) ? v.map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 500) : []);
+      const parts = (v: string[]) => Array.from({ length: Math.ceil(v.length / 100) }, (_, i) => v.slice(i * 100, i * 100 + 100));
+      const pointsOn = (await getFeatures()).points;
+      for (const ids of parts(list(body.complaints))) must(await db().from('complaints').delete().in('id', ids).select('id'));
+      for (const ids of parts(list(body.reviews))) {
+        if (!pointsOn) must(await db().from('queue_tickets').update({ paid_mismatch: false }).in('id', ids).eq('paid_mismatch', true).select('id'));
+        const notWaiting = 'paid_mismatch.is.null,paid_mismatch.eq.false';
+        must(await db().from('queue_tickets').update({ coins_awarded: 0 }).in('id', ids).is('coins_awarded', null).or(notWaiting).select('id'));
+        must(await db().from('queue_tickets').update({ rating: null, feedback: null, paid_claim: null }).in('id', ids).or(notWaiting).select('id'));
+      }
       return ok({ ok: true });
     }
     case 'product_move': {
@@ -423,23 +474,15 @@ export const POST = handler(async (req: Request) => {
       return ok({ ok: true });
     }
 
-    // ---------------- wallet (owner QR quick actions)
-    case 'wallet_adjust': {
-      const wtype = str(body.walletType, 30);
-      if (!['full_payout', 'partial_payout', 'deduction', 'rollover_save', 'rollover_release', 'bonus'].includes(wtype))
-        throw new HttpError(400, 'INVALID_TYPE');
-      const balance = must(
-        await db().rpc('apply_wallet_adjustment', {
-          p_barber_id: str(body.barberId, 64),
-          p_type: wtype,
-          p_amount: wtype === 'full_payout' ? 0 : numv(body.amount),
-          p_reason: str(body.reason, 300) || null,
-          p_note: str(body.note, 300) || null,
-          p_by: 'owner',
-        }),
-      );
-      await notifyLatestWallet(str(body.barberId, 64)); // barber sees amount + reason (البزطام transparency)
-      return ok({ ok: true, balance });
+    // ---------------- money: the Bank holds the balance; the owner only confirms hand-overs.
+    case 'release_savings': {
+      // money set aside with the old controls goes back, in full, to the barber's balance
+      const b = must(await db().from('barbers').select('saved_rollover_balance').eq('id', id!).maybeSingle()) as { saved_rollover_balance: number } | null;
+      const amount = Number(b?.saved_rollover_balance ?? 0);
+      if (!(amount > 0)) throw new HttpError(400, 'NOTHING_TO_PAY');
+      must(await db().rpc('apply_wallet_adjustment', { p_barber_id: id, p_type: 'rollover_release', p_amount: amount, p_reason: null, p_note: null, p_by: 'owner' }));
+      await notifyLatestWallet(id!);
+      return ok({ ok: true });
     }
     case 'edit_price': {
       must(
@@ -460,7 +503,7 @@ export const POST = handler(async (req: Request) => {
     // ---------------- expenses
     case 'set_setting': {
       const key = str(body.key, 40);
-      if (!['merge_expenses', 'merge_services', 'feedback_seen_at'].includes(key)) throw new HttpError(400, 'BAD_REQUEST');
+      if (!['merge_expenses', 'merge_services', 'feedback_seen_at', 'points_enabled', 'attendance_enabled', 'auto_progress'].includes(key)) throw new HttpError(400, 'BAD_REQUEST');
       const r = await db().from('app_settings').upsert({ key, value: body.value ?? null, updated_at: new Date().toISOString() }).select('key');
       if (r.error && /app_settings/.test(r.error.message)) throw new HttpError(503, 'MIGRATION_014_REQUIRED');
       must(r);

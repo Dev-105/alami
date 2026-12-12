@@ -8,7 +8,7 @@ import { NetworkBanner } from '@/components/NetworkBanner';
 import { RefreshButton } from '@/components/RefreshButton';
 import { QueueTimeline } from '@/components/QueueTimeline';
 import { ServicePicker, selectionSummary, type OfferWithFlag } from '@/components/ServicePicker';
-import { ActionButton, Badge, Button, Card, Field, Input, Modal, Select, Spinner, Stat, Toggle } from '@/components/ui';
+import { ActionButton, Badge, Button, Card, Field, Fold, Input, Modal, Select, Spinner, Stat, Toggle } from '@/components/ui';
 import { useLiveData, useNow } from '@/lib/hooks';
 import { apiPost, apiPostQueued, ApiError, isQueued } from '@/lib/api';
 import { clearSnapshots } from '@/lib/offline';
@@ -19,13 +19,14 @@ import { alamiConfig } from '@/config/alami.config';
 import type { Barber, ChairStatus, DayOff, PublicBarberDay, QueueTicket, ScheduleRule, ServiceBubble, ShopExpense } from '@/lib/types';
 import { Ico, Icon3D, serviceIcon, type IconName, type Tone } from '@/components/Icon';
 import { BARBER_TOKEN_KEY } from '@/components/ClientLock';
+import { AutoClosedCard, ShiftCard, type AutoClosed, type ShiftInfo } from '@/components/barber/Shift';
+import { HoursCard } from '@/components/barber/Hours';
 import { BottomNav, useHashTab } from '@/components/BottomNav';
 import { NotifyPrompt } from '@/components/Notifications';
 import { DeviceLockGate } from '@/components/DeviceLock';
 import { playSound, soundForMovement, useStaffSounds } from '@/lib/sounds';
 import type { PushRole } from '@/lib/push';
 import { exitWorkMode, forgetBarber } from '@/lib/workMode';
-import { RedeemCodeEntry } from '@/components/customer/Store';
 import { RewardBadge, TomorrowCard, WhatsAppButton, type TomorrowData } from '@/components/barber/Extras';
 import { prizeMath } from '@/lib/prize';
 import { DayIndicator, LiveStatusBadge } from '@/components/LiveStatus';
@@ -60,6 +61,9 @@ interface MeData {
   serverNow: number;
   /** The owner working as this barber (owner work mode). */
   ownerMode?: boolean;
+  features?: { points: boolean };
+  attendance?: ShiftInfo | null;
+  autoClosed?: AutoClosed[];
   graceMinutes: number;
   barber: Omit<Barber, 'commission_rate'>;
   branch: { id: string; name: string; slug: string; open_time: string; close_time: string };
@@ -82,6 +86,8 @@ interface MeData {
   products?: { balance: number; moves: ProductMoveItem[] } | null;
   serveBlock: { call: string | null; walkin: string | null };
   graceOptions?: number[];
+  /** earned since 08:00 (null before migration 016) */
+  counter?: { since: number; amount: number; mode: 'daily' | 'weekly' | 'monthly' } | null;
   headId: string | null;
   /** after-hours requests waiting for approval */
   requests?: QueueTicket[];
@@ -89,14 +95,13 @@ interface MeData {
   tomorrow?: TomorrowData;
 }
 
-const TAB_IDS = ['queue', 'wallet', 'schedule', 'expenses', 'qr'] as const;
+const TAB_IDS = ['queue', 'tomorrow', 'schedule', 'expenses'] as const;
 type Tab = (typeof TAB_IDS)[number];
 const TABS: { id: Tab; icon: IconName; tone: Tone; label: I18nKey }[] = [
   { id: 'queue', icon: 'people', tone: 'amber', label: 'tabQueue' },
-  { id: 'wallet', icon: 'wallet', tone: 'green', label: 'tabWallet' },
+  { id: 'tomorrow', icon: 'calendar', tone: 'violet', label: 'tabTomorrow' },
   { id: 'schedule', icon: 'clock', tone: 'sky', label: 'tabSchedule' },
   { id: 'expenses', icon: 'cart', tone: 'violet', label: 'tabExpenses' },
-  { id: 'qr', icon: 'qr', tone: 'zinc', label: 'tabMyQr' },
 ];
 
 const labelKey: Record<string, I18nKey> = {
@@ -118,26 +123,11 @@ const catKey: Record<string, I18nKey> = {
   loyalty: 'catLoyalty',
   other: 'catOther',
 };
-const ledgerKey: Record<string, I18nKey> = {
-  service: 'ledgerService',
-  deduction: 'deduction',
-  full_payout: 'fullWithdrawal',
-  partial_payout: 'customAmount',
-  rollover_save: 'saveRollover',
-  rollover_release: 'releaseSavings',
-  bonus: 'bonus',
-  reimbursement: 'reimbursed',
-  credit_hold: 'ledgerCreditHold',
-  credit_paid: 'ledgerCreditPaid',
-};
-
 export default function BarberDashboard() {
   const router = useRouter();
   const { t, lang, errText, toast, ask } = usePrefs();
   const live = useLiveData<MeData>('/api/barber/me', {
     snapshotKey: 'barber-me',
-    cooldownSec: alamiConfig.timing.ownerLockSeconds, // staff: 20 s lock
-    manualOnly: true, // the barber taps refresh any time (alerts arrive by push)…
   });
   useEffect(() => {
     if (live.data) markStaffDevice('barber'); // signed in on this device → home keeps a way back
@@ -145,14 +135,13 @@ export default function BarberDashboard() {
   const d = live.data;
   const now = useNow(15_000);
   const [tab, setTab] = useHashTab<Tab>(TAB_IDS, 'queue');
-  // Balance privacy: hidden until the barber taps the eye again (persisted per device).
+  // Amounts can be hidden when a customer is looking (remembered on this phone).
   const [hideBalance, setHideBalance] = useState(false);
   useEffect(() => setHideBalance(localStorage.getItem(HIDE_BALANCE_KEY) === '1'), []);
-  const toggleHidden = () =>
-    setHideBalance((h) => {
-      localStorage.setItem(HIDE_BALANCE_KEY, h ? '0' : '1');
-      return !h;
-    });
+  const toggleHide = () => {
+    localStorage.setItem(HIDE_BALANCE_KEY, hideBalance ? '0' : '1');
+    setHideBalance(!hideBalance);
+  };
   const mask = (s: string) => (hideBalance ? '•••• DH' : s);
   const inflight = useRef(new Set<string>());
 
@@ -167,6 +156,7 @@ export default function BarberDashboard() {
   const [salonQrOpen, setSalonQrOpen] = useState(false);
   const [bookOpen, setBookOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [doneOpen, setDoneOpen] = useState(false);
 
   // Session expired / installed app without cookie → silent re-login with the QR token.
   useEffect(() => {
@@ -277,7 +267,7 @@ export default function BarberDashboard() {
       <>
         <TopBar title={t('barberSpace')} onLogout={logout} />
         <main className="mx-auto max-w-3xl px-4 py-6">
-          <NetworkBanner variant="staff" offline={live.offline} onRetry={live.refresh} cooldownLeft={live.cooldownLeft} />
+          <NetworkBanner variant="staff" offline={live.offline} onRetry={live.refresh} />
           {live.error && live.error.code !== 'UNAUTHORIZED' ? <Card className="text-red-600">{errText(live.error)}</Card> : <Spinner />}
         </main>
       </>
@@ -288,8 +278,6 @@ export default function BarberDashboard() {
   const callBlock = d.serveBlock?.call ?? null;
   const head = d.headId ? d.tickets.find((x) => x.id === d.headId) : undefined;
   const inService = d.tickets.some((x) => x.status === 'in_service');
-  const earnedToday = sum(d.transactions, (x) => x.payout);
-  const negative = b.wallet_balance < 0;
   const owner = !!d.ownerMode;
   const svcById = new Map(d.services.map((s) => [s.id, s]));
   const offerById = new Map(d.offers.map((o) => [o.id, o]));
@@ -310,28 +298,9 @@ export default function BarberDashboard() {
             <Ico name="owner" size={15} /> <span className="hidden sm:inline">{t('backToOwner')}</span>
           </ActionButton>
         )}
-        {/* Privacy eye: hide/show the balance (remembered on this device) */}
-        <button
-          onClick={toggleHidden}
-          aria-label={hideBalance ? t('showBalance') : t('hideBalance')}
-          title={hideBalance ? t('showBalance') : t('hideBalance')}
-          aria-pressed={hideBalance}
-          className="btn3d btn3d-soft flex h-9 w-9 items-center justify-center rounded-xl"
-        >
-          <Ico name={hideBalance ? 'hidden' : 'eye'} size={16} />
-        </button>
-        {/* Bank-style balance pill: just the number + DH, opens the wallet */}
-        <button
-          onClick={() => setTab('wallet')}
-          aria-label={t('balance')}
-          title={t('balance')}
-          className={cx('btn3d balance-pill num h-9 rounded-xl px-3 text-sm font-black', negative ? 'balance-pill-neg' : 'balance-pill-pos')}
-        >
-          {mask(money(b.wallet_balance))}
-        </button>
       </TopBar>
       <main className="mx-auto max-w-3xl space-y-4 px-4 pb-28 pt-4">
-        <NetworkBanner variant="staff" offline={live.offline} fromCache={live.fromCache} onRetry={live.refresh} cooldownLeft={live.cooldownLeft} />
+        <NetworkBanner variant="staff" offline={live.offline} fromCache={live.fromCache} onRetry={live.refresh} />
         {!owner && <NotifyPrompt target={BARBER_PUSH} />}
 
         {owner && (
@@ -359,12 +328,22 @@ export default function BarberDashboard() {
               <div className="text-xs text-zinc-500">
                 {d.branch.name} · {t('chair', { n: b.chair_number })}
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                <LiveStatusBadge b={d.day} />
-              </div>
             </div>
-            <RefreshButton onClick={live.refresh} left={live.cooldownLeft} since={live.fetchedAt} small />
+            <RefreshButton onClick={live.refresh} since={live.fetchedAt} small />
           </div>
+          <LiveStatusBadge b={d.day} />
+          {d.counter && (
+            <div className="flex items-center gap-3 rounded-2xl bg-zinc-100 px-4 py-3 dark:bg-zinc-800">
+              <div className="min-w-0 flex-1">
+                <div className="text-base font-bold">{t('todayTotal')}</div>
+                <div className="text-sm text-zinc-500">{t(d.counter.mode === 'daily' ? 'todayTotalDaily' : d.counter.mode === 'weekly' ? 'todayTotalWeekly' : 'todayTotalMonthly')}</div>
+              </div>
+              <div className="num whitespace-nowrap text-2xl font-black text-emerald-700 dark:text-emerald-400">{mask(money(d.counter.amount))}</div>
+              <button onClick={toggleHide} aria-pressed={hideBalance} aria-label={t('hideAmounts')} className="-me-2 grid h-11 w-11 shrink-0 place-items-center rounded-xl text-zinc-500">
+                <Ico name={hideBalance ? 'eyeOff' : 'eye'} size={20} />
+              </button>
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-2">
             {(['available', 'on_break', 'closed'] as ChairStatus[]).map((s) => (
               <ActionButton
@@ -372,8 +351,9 @@ export default function BarberDashboard() {
                 disabled={b.chair_status === s || (s !== 'available' && inService) || (s === 'available' && !!d.dayOff)}
                 onClick={() => tryAct({ type: 'chair_status', status: s }, { queueable: true })}
                 className={cx(
-                  'btn3d inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-black',
+                  'btn3d inline-flex items-center justify-center gap-1.5 min-h-14 rounded-xl py-3 text-base font-black',
                   b.chair_status === s ? (s === 'available' ? 'btn3d-success' : s === 'on_break' ? 'btn3d-primary' : 'btn3d-danger') : 'btn3d-soft',
+                  b.chair_status === s && '!opacity-100', // the current state is shown, not "unavailable"
                 )}
               >
                 <Ico name={s === 'available' ? 'chair' : s === 'on_break' ? 'coffee' : 'lock'} />
@@ -381,14 +361,13 @@ export default function BarberDashboard() {
               </ActionButton>
             ))}
           </div>
-          <Toggle checked={b.is_present_today} onChange={(v) => tryAct({ type: 'set_present', present: v }, { queueable: true })} label={t('presentToday')} />
         </Card>
 
         {d.dayOff && (
           <Card className="flex items-center gap-3 border-amber-500 bg-amber-50 dark:bg-amber-500/10">
             <Icon3D name="vacation" size="sm" tone="sky" />
             <span className="flex-1 font-bold">
-              {t('daysOff')}: <span className="num">{d.dayOff.start_date} → {d.dayOff.end_date}</span>
+              {t('daysOff')}{d.dayOff.id !== 'weekly' && <>: <span className="num">{d.dayOff.start_date} → {d.dayOff.end_date}</span></>}
             </span>
             <Button variant="success" disabled={busy} onClick={() => tryAct({ type: 'return_now' })}>
               <Ico name="back" /> {t('returnNow')}
@@ -402,45 +381,28 @@ export default function BarberDashboard() {
           </div>
         )}
 
-        <DayIndicator />
+        {tab !== 'queue' && tab !== 'expenses' && <DayIndicator />}
 
         {/* ------------------------------------------------------------ QUEUE */}
         {tab === 'queue' && (
           <>
+            {!owner && d.attendance && <ShiftCard shift={d.attendance} onCheckIn={() => tryAct({ type: 'check_in' })} />}
+            <AutoClosedCard rows={d.autoClosed ?? []} onRestore={(id) => tryAct({ type: 'restore_ticket', ticketId: id })} onCheckPrice={() => (setDoneOpen(true), document.getElementById('done-today')?.scrollIntoView({ behavior: 'smooth' }))} />
 
             <Card className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="flex flex-1 items-center gap-2 text-lg font-extrabold">
                   <Icon3D name="people" size="sm" /> {t('myQueue')} <Badge tone="amber">{d.day.waitingCount}</Badge>
                 </h2>
-                <Button variant="soft" size="sm" disabled={!!d.serveBlock?.walkin} onClick={() => setWalkInOpen(true)}>
-                  <Ico name="plus" /> {t('addWalkIn')}
-                </Button>
-                <Button size="sm" disabled={busy || !!callBlock || !head || head.status === 'called'} onClick={() => tryAct({ type: 'call_next' })}>
-                  <Ico name="call" /> {t('callNext')}
-                </Button>
               </div>
-
-              {/* Grace period chosen by the barber: a called client who doesn't show up expires by itself */}
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="flex items-center gap-1.5 font-bold text-zinc-500">
-                  <Ico name="hourglass" size={14} /> {t('graceChoice')}
-                </span>
-                <div className="flex gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
-                  {(d.graceOptions ?? [10, 15]).map((m) => (
-                    <ActionButton
-                      key={m}
-                      disabled={d.graceMinutes === m}
-                      onClick={() => tryAct({ type: 'set_grace', minutes: m })}
-                      className={cx(
-                        'num rounded-lg px-3 py-1 text-xs font-black',
-                        d.graceMinutes === m ? 'btn3d-soft-active !cursor-default !opacity-100' : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-white',
-                      )}
-                    >
-                      {m} {t('minShort')}
-                    </ActionButton>
-                  ))}
-                </div>
+              {/* the two things done all day: big, side by side */}
+              <div className="grid grid-cols-2 gap-2">
+                <Button className="min-h-16 !text-lg" disabled={busy || !!callBlock || !head || head.status === 'called'} onClick={() => tryAct({ type: 'call_next' })}>
+                  <Ico name="call" size={20} /> {t('callNext')}
+                </Button>
+                <Button className="min-h-16 !text-lg" variant="soft" disabled={!!d.serveBlock?.walkin} onClick={() => setWalkInOpen(true)}>
+                  <Ico name="plus" size={20} /> {t('addWalkIn')}
+                </Button>
               </div>
 
               {callBlock && (
@@ -489,54 +451,37 @@ export default function BarberDashboard() {
                           {/* What the client chose when taking the turn → agreed before starting */}
                           <div className="mt-1 flex flex-wrap gap-1">
                             {tk.offer_id && offerById.get(tk.offer_id) && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2 py-0.5 text-[11px] font-black text-violet-700 dark:text-violet-300">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2 py-0.5 text-sm font-black text-violet-700 dark:text-violet-300">
                                 <Ico name="gift" size={11} /> {lang === 'ar' ? offerById.get(tk.offer_id)!.title_ar : offerById.get(tk.offer_id)!.title_darja}
                               </span>
                             )}
                             {tk.service_ids.map((sid) => {
                               const s = svcById.get(sid);
                               return s ? (
-                                <span key={sid} className="inline-flex items-center gap-1 rounded-full bg-brand-500/15 px-2 py-0.5 text-[11px] font-black text-brand-800 dark:text-brand-200">
+                                <span key={sid} className="inline-flex items-center gap-1 rounded-full bg-brand-500/15 px-2 py-0.5 text-sm font-black text-brand-800 dark:text-brand-200">
                                   <Ico name={serviceIcon(s.emoji)} size={11} /> {lang === 'ar' ? s.name_ar : s.name_darja}
                                 </span>
                               ) : null;
                             })}
-                            {!tk.offer_id && tk.service_ids.length === 0 && <span className="text-[11px] text-zinc-400">{t('noServicesChosen')}</span>}
+                            {!tk.offer_id && tk.service_ids.length === 0 && <span className="text-sm text-zinc-500">{t('noServicesChosen')}</span>}
                           </div>
-                          <div className="text-xs text-zinc-500">
+                          <div className="mt-1 text-sm text-zinc-500">
                             ~{tk.duration_minutes} {t('minShort')} · {money(tk.expected_price)}
-                            {tk.client_phone && (
-                              <>
-                                <a href={`tel:${tk.client_phone}`} className="ms-2 underline" dir="ltr">
-                                  {tk.client_phone}
-                                </a>{' '}
-                                <WhatsAppButton
-                                  phone={tk.client_phone}
-                                  text={t('waReminderText', { n: tk.client_name, q: tk.queue_number, t: fmtTime(q.startAt), s: d.branch.name })}
-                                />
-                              </>
-                            )}
                           </div>
                         </div>
                         <div className="text-end">
                           <div className="num text-lg font-black">{fmtTime(tk.status === 'in_service' ? q.endAt : q.startAt)}</div>
-                          <button
-                            onClick={() => setQrT({ code: tk.ticket_code, number: tk.queue_number, name: tk.client_name })}
-                            className="inline-flex items-center gap-1 text-xs font-bold text-brand-600 dark:text-brand-400"
-                          >
-                            <Ico name="qr" size={12} /> QR
-                          </button>
                         </div>
                       </div>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {/* Strictly sequential: only the head of the line can be started */}
                         {tk.id === head?.id && !inService && (
-                          <Button size="sm" disabled={busy || !!callBlock} onClick={() => tryAct({ type: 'start', ticketId: tk.id })}>
+                          <Button size="lg" className="w-full" disabled={busy || !!callBlock} onClick={() => tryAct({ type: 'start', ticketId: tk.id })}>
                             <Ico name="play" /> {t('startNext')}
                           </Button>
                         )}
                         {tk.status === 'in_service' && (
-                          <Button size="sm" variant="success" disabled={busy} onClick={() => setCompleteT(tk)}>
+                          <Button size="lg" className="w-full" variant="success" disabled={busy} onClick={() => setCompleteT(tk)}>
                             <Ico name="check" /> {t('complete')}
                           </Button>
                         )}
@@ -545,61 +490,71 @@ export default function BarberDashboard() {
                             <Ico name="skip" /> {graceLeft > 0 ? t('graceLeft', { n: graceLeft }) : t('skipNoShow')}
                           </Button>
                         )}
+                      </div>
+                      <details className="mt-1">
+                        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center gap-2 text-sm font-bold text-zinc-500">
+                          {t('ticketMore')} <Ico name="chevron" size={13} className="fold-arrow" />
+                        </summary>
+                        <div className="grid grid-cols-2 gap-2 pt-1">
+                        {/* alert on the customer's phone, even with the app closed */}
+                        {tk.status !== 'in_service' && !tk.is_walk_in && (
+                          <Button
+                            variant="soft"
+                            onClick={async () => {
+                              try {
+                                const r = await apiPost<{ sent: boolean }>('/api/barber/action', { type: 'remind', ticketId: tk.id });
+                                toast(t(r.sent ? 'remindSent' : 'remindNoPush'), r.sent ? 'ok' : 'info');
+                                return r.sent;
+                              } catch (e) {
+                                toast(errText(e), 'err');
+                                return false;
+                              }
+                            }}
+                          >
+                            <Ico name="call" /> {t('remindBtn')}
+                          </Button>
+                        )}
                         {tk.status !== 'in_service' && (
                           <Button
-                            size="sm"
                             variant="ghost"
-                            className="ms-auto text-red-600"
+                            className="text-red-600 dark:text-red-400"
                             disabled={busy}
                             onClick={async () => (await ask({ message: `${tk.queue_number} · ${tk.client_name} — ${t('confirmDeleteTicket')}`, danger: true, confirmLabel: t('delete') })) && tryAct({ type: 'cancel_ticket', ticketId: tk.id })}
                           >
-                            <Ico name="x" />
+                            <Ico name="trash" /> {t('delete')}
                           </Button>
                         )}
-                      </div>
+                          <Button variant="soft" onClick={() => setQrT({ code: tk.ticket_code, number: tk.queue_number, name: tk.client_name })}>
+                            <Ico name="qr" /> QR
+                          </Button>
+                        </div>
+                            {tk.client_phone && (
+                              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
+                                <a href={`tel:${tk.client_phone}`} className="underline" dir="ltr">
+                                  {tk.client_phone}
+                                </a>
+                                <WhatsAppButton
+                                  phone={tk.client_phone}
+                                  text={t('waReminderText', { n: tk.client_name, q: tk.queue_number, t: fmtTime(q.startAt), s: d.branch.name })}
+                                />
+                              </div>
+                            )}
+                      </details>
                     </li>
                   );
                 })}
               </ul>
             </Card>
 
-            <Card>
-              <h2 className="mb-3 flex items-center gap-2 text-lg font-extrabold">
-                <Icon3D name="clock" size="sm" tone="sky" /> {t('timeline')}
-              </h2>
-              <QueueTimeline queue={d.day.queue} blocks={d.day.blocks} names={d.names} closeAt={d.day.closeAt} />
-            </Card>
-
-            {d.tomorrow && <TomorrowCard data={d.tomorrow} services={d.services} offers={d.offers} onAdd={() => setBookOpen(true)} />}
-          </>
-        )}
-
-        {/* ------------------------------------------------------------ WALLET */}
-        {tab === 'wallet' && (
-          <>
             {/* credits ("نوار"): services done, not paid yet – not cash until settled */}
             {d.credits && d.credits.length > 0 && (
               <CreditsCard rows={d.credits} onSettle={(id) => tryAct({ type: 'settle_credit', txId: id }, { okMsg: t('creditSettledOk') })} />
             )}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <Stat
-                label={negative ? `${t('balance')} (${t('negativeBalance')})` : t('balance')}
-                value={mask(money(b.wallet_balance))}
-                tone={negative ? 'red' : 'green'}
-              />
-              <Stat label={t('earningsToday')} value={mask(money(earnedToday))} tone="amber" />
-              <Stat label={t('savings')} value={mask(money(b.saved_rollover_balance))} />
-            </div>
-            {negative && (
-              <p className="flex items-center gap-1.5 text-xs font-semibold text-red-600 dark:text-red-400">
-                <Ico name="regenerate" /> {t('debtRecovering')}
-              </p>
-            )}
-
-            <Card>
-              <h2 className="mb-3 flex items-center gap-2 text-lg font-extrabold">
+            <Card id="done-today">
+              <details open={doneOpen} onToggle={(e) => setDoneOpen(e.currentTarget.open)}>
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-lg font-extrabold">
                 <Icon3D name="scissors" size="sm" /> {t('todaysWork')} <Badge>{t('services_count', { n: d.transactions.length })}</Badge>
-              </h2>
+              <Ico name="chevron" size={16} className="fold-arrow ms-auto text-zinc-500" /></summary>
               {d.transactions.length === 0 && <p className="text-sm text-zinc-500">—</p>}
               <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
                 {d.transactions.map((x) => (
@@ -627,42 +582,44 @@ export default function BarberDashboard() {
                   </li>
                 ))}
               </ul>
+              </details>
             </Card>
+          </>
+        )}
 
-            <Card>
-              <h2 className="mb-2 flex items-center gap-2 text-lg font-extrabold">
-                <Icon3D name="ledger" size="sm" tone="green" /> {t('ledger')}
-              </h2>
-              <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
-                {d.ledger.map((x) => (
-                  <li key={x.id} className="flex items-center gap-2 py-1.5">
-                    <span className="num text-xs text-zinc-500">{x.business_date}</span>
-                    <span className="flex-1 truncate">
-                      {ledgerKey[x.type] ? t(ledgerKey[x.type]) : x.type} {x.reason && `· ${x.reason}`}
-                    </span>
-                    <span className={cx('num font-bold', x.amount < 0 ? 'text-red-600' : 'text-emerald-600')}>{mask(money(x.amount))}</span>
-                    <span className="num w-20 text-end text-xs text-zinc-500">{mask(money(x.balance_after))}</span>
-                  </li>
-                ))}
-              </ul>
-            </Card>
+        {/* ------------------------------------------------------------ TOMORROW */}
+        {tab === 'tomorrow' && (
+          <>
+            <Button size="lg" className="w-full" onClick={() => setBookOpen(true)}>
+              <Ico name="plus" /> {t('tomorrowAdd')}
+            </Button>
+            {d.tomorrow && <TomorrowCard data={d.tomorrow} services={d.services} offers={d.offers} />}
           </>
         )}
 
         {/* ------------------------------------------------------------ SCHEDULE */}
         {tab === 'schedule' && (
           <>
-            <Card className="space-y-3">
+            {/* the three things a barber needs to say about his time: one tap each */}
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  ['door', 'setAway', () => setBreakOpen('away')],
+                  ['coffee', 'addBreak', () => setBreakOpen('break')],
+                  ['vacation', 'addDayOff', () => (setDayOffEdit(null), setDayOffOpen(true))],
+                ] as const
+              ).map(([icon, label, go]) => (
+                <Button key={label} variant="soft" className="min-h-24 flex-col !gap-2 !px-2 !text-base" onClick={() => go()}>
+                  <Ico name={icon} size={26} className="text-brand-600 dark:text-brand-400" /> {t(label)}
+                </Button>
+              ))}
+            </div>
+            <HoursCard barber={b} branch={d.branch} onSave={(body) => act({ type: 'set_hours', ...body }, { okMsg: t('done') })} />
+            {d.rules.some((r) => r.is_active) && <Card className="space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="flex flex-1 items-center gap-2 text-lg font-extrabold">
                   <Icon3D name="coffee" size="sm" tone="sky" /> {t('breaksSchedule')}
                 </h2>
-                <Button size="sm" variant="soft" onClick={() => setBreakOpen('break')}>
-                  <Ico name="plus" /> {t('addBreak')}
-                </Button>
-                <Button size="sm" variant="soft" onClick={() => setBreakOpen('away')}>
-                  <Ico name="door" /> {t('setAway')}
-                </Button>
               </div>
               <ul className="space-y-1.5">
                 {d.rules
@@ -683,18 +640,14 @@ export default function BarberDashboard() {
                     </li>
                   ))}
               </ul>
-            </Card>
+            </Card>}
 
-            <Card className="space-y-3">
+            {d.daysOff.length > 0 && <Card className="space-y-3">
               <div className="flex items-center gap-2">
                 <h2 className="flex flex-1 items-center gap-2 text-lg font-extrabold">
                   <Icon3D name="vacation" size="sm" tone="violet" /> {t('daysOff')}
                 </h2>
-                <Button size="sm" variant="soft" onClick={() => (setDayOffEdit(null), setDayOffOpen(true))}>
-                  <Ico name="plus" /> {t('addDayOff')}
-                </Button>
               </div>
-              {d.daysOff.length === 0 && <p className="text-sm text-zinc-500">—</p>}
               <ul className="space-y-1.5">
                 {d.daysOff.map((x) => (
                   <li key={x.id} className="flex items-center gap-2 rounded-xl bg-zinc-100 px-3 py-2 text-sm dark:bg-zinc-800">
@@ -711,7 +664,32 @@ export default function BarberDashboard() {
                   </li>
                 ))}
               </ul>
-            </Card>
+            </Card>}
+            <Fold icon="gear" title={t('otherSettings')}>
+              <Toggle checked={b.is_present_today} onChange={(v) => tryAct({ type: 'set_present', present: v }, { queueable: true })} label={t('presentToday')} />
+              {/* Grace period chosen by the barber: a called client who doesn't show up expires by itself */}
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-base">
+                <span className="flex items-center gap-1.5 font-bold text-zinc-500">
+                  <Ico name="hourglass" size={14} /> {t('graceChoice')}
+                </span>
+                <div className="flex w-full gap-1 rounded-xl bg-zinc-100 p-1 dark:bg-zinc-800">
+                  {(d.graceOptions ?? [10, 15]).map((m) => (
+                    <ActionButton
+                      key={m}
+                      disabled={d.graceMinutes === m}
+                      onClick={() => tryAct({ type: 'set_grace', minutes: m })}
+                      className={cx(
+                        'num min-h-11 flex-1 rounded-lg px-2 text-sm font-black',
+                        d.graceMinutes === m ? 'btn3d-soft-active !cursor-default !opacity-100' : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-white',
+                      )}
+                    >
+                      {m} {t('minShort')}
+                    </ActionButton>
+                  ))}
+                </div>
+              </div>
+
+            </Fold>
           </>
         )}
 
@@ -722,16 +700,10 @@ export default function BarberDashboard() {
               <h2 className="flex flex-1 items-center gap-2 text-lg font-extrabold">
                 <Icon3D name="cart" size="sm" tone="violet" /> {t('sideExpense')}
               </h2>
-              <Button size="sm" variant="soft" onClick={() => setExpenseOpen(true)}>
-                <Ico name="plus" /> {t('addExpense')}
-              </Button>
             </div>
-            <p className="text-xs text-zinc-500">{t('sharedExpensesHint')}</p>
-            {/* points-store QR: confirm a customer's redemption (books the loyalty expense) */}
-            <div className="rounded-2xl bg-zinc-100 p-2.5 dark:bg-zinc-800">
-              <div className="mb-1.5 text-xs font-bold text-zinc-500">{t('redeemConfirmTitle')}</div>
-              <RedeemCodeEntry />
-            </div>
+            <Button size="lg" className="w-full" onClick={() => setExpenseOpen(true)}>
+              <Ico name="plus" /> {t('addExpense')}
+            </Button>
             {d.expenses.length === 0 && <p className="text-sm text-zinc-500">—</p>}
             <ul className="divide-y divide-zinc-200 text-sm dark:divide-zinc-800">
               {d.expenses.map((x) => (
@@ -750,11 +722,11 @@ export default function BarberDashboard() {
         )}
         {/* products wallet: sold products add, stock purchases withdraw (apart from expenses) */}
         {tab === 'expenses' && d.products && (
-          <ProductsWallet balance={d.products.balance} moves={d.products.moves} onMove={(body) => act({ type: 'product_move', ...body }, { okMsg: t('done') })} />
+          <Fold icon="bag" tone="amber" title={t('productsWallet')}>
+            <ProductsWallet balance={d.products.balance} moves={d.products.moves} onMove={(body) => act({ type: 'product_move', ...body }, { okMsg: t('done') })} />
+          </Fold>
         )}
 
-        {/* ------------------------------------------------------------ MY QR (owner scans it) */}
-        {tab === 'qr' && <LedgerQr code={b.barber_qr_code} name={b.display_name} />}
       </main>
 
       {/* Floating salon QR (bottom-right, one-handed): clients scan it to take a turn */}
@@ -876,26 +848,6 @@ function SalonQrSheet({ slug, name, barberId, barberName }: { slug: string; name
         {url}
       </div>
     </div>
-  );
-}
-
-/** The barber's OWN ledger QR: the owner scans it to open this barber's wallet. */
-function LedgerQr({ code, name }: { code: string; name: string }) {
-  const { t } = usePrefs();
-  const url = typeof window !== 'undefined' ? `${window.location.origin}/admin/barber/${code}` : '';
-  return (
-    <Card className="flex flex-col items-center gap-3 text-center">
-      <Icon3D name="wallet" tone="green" size="lg" />
-      <h2 className="text-xl font-black">{t('myQrTitle')}</h2>
-      <div className="text-sm font-bold text-zinc-500">{name}</div>
-      <div className="rounded-3xl bg-white p-5 shadow-xl">
-        <QRCodeSVG value={url} size={240} />
-      </div>
-      <p className="max-w-xs text-sm text-zinc-500">{t('myQrHint')}</p>
-      <p className="flex items-center gap-1 text-xs text-zinc-400">
-        <Ico name="owner" size={12} /> {t('ownerOnly')}
-      </p>
-    </Card>
   );
 }
 
@@ -1249,7 +1201,7 @@ function BreakModal({ kind, onClose, onSubmit }: { kind: 'break' | 'away'; onClo
                 key={i}
                 type="button"
                 onClick={() => setDays((d) => (d.includes(i) ? d.filter((x) => x !== i) : [...d, i]))}
-                className={cx('rounded-lg border px-2 py-1 text-xs font-bold', days.includes(i) ? 'border-brand-500 bg-brand-500 text-zinc-950' : 'border-zinc-300 dark:border-zinc-700')}
+                className={cx('min-h-11 rounded-xl border px-3 text-sm font-bold', days.includes(i) ? 'border-brand-500 bg-brand-500 text-zinc-950' : 'border-zinc-300 dark:border-zinc-700')}
               >
                 {n}
               </button>
@@ -1264,7 +1216,7 @@ function BreakModal({ kind, onClose, onSubmit }: { kind: 'break' | 'away'; onClo
                 key={String(v)}
                 type="button"
                 onClick={() => setApplyToday(v)}
-                className={cx('rounded-xl border-2 py-2 text-sm font-bold', applyToday === v ? 'border-brand-500 bg-brand-500/15' : 'border-zinc-300 dark:border-zinc-700')}
+                className={cx('min-h-12 rounded-xl border-2 py-2 text-base font-bold', applyToday === v ? 'border-brand-500 bg-brand-500/15' : 'border-zinc-300 dark:border-zinc-700')}
               >
                 {v ? t('effectiveToday') : t('effectiveTomorrow')}
               </button>
@@ -1328,6 +1280,14 @@ function DayOffModal({ open, value, onClose, onSubmit }: { open: boolean; value?
   );
 }
 
+const QUICK_EXPENSES = [
+  ['supplies', 'scissors'],
+  ['drinks', 'coffee'],
+  ['cleaning', 'droplet'],
+  ['other', 'cart'],
+] as const;
+
+/** Amount → what for → who paid. The description is optional (the category is used). */
 function ExpenseModal({ open, onClose, onSubmit }: { open: boolean; onClose: () => void; onSubmit: Submit }) {
   const { t } = usePrefs();
   const [description, setDescription] = useState('');
@@ -1341,38 +1301,41 @@ function ExpenseModal({ open, onClose, onSubmit }: { open: boolean; onClose: () 
       setAmount('');
     }
   }, [open]);
+  const pick = (on: boolean) =>
+    cx('flex min-h-16 items-center justify-center gap-2 rounded-2xl px-3 text-base font-bold', on ? 'bg-brand-500 text-zinc-950' : 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200');
   return (
-    <Modal open={open} onClose={onClose} title={<><Ico name="cart" /> {t('sideExpense')}</>}>
-      <div className="space-y-3">
-        <Field label={t('description')}>
-          <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="زيزوار، جيل، ما..." maxLength={120} />
+    <Modal open={open} onClose={onClose} title={t('addExpense')}>
+      <div className="space-y-5">
+        <Field label={`${t('amount')} (DH)`}>
+          <Input type="number" inputMode="decimal" min={0} value={amount} onChange={(e) => setAmount(e.target.value)} dir="ltr" className="min-h-16 text-center text-3xl font-black" />
         </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label={t('amount')}>
-            <Input type="number" min={0} value={amount} onChange={(e) => setAmount(e.target.value)} dir="ltr" />
-          </Field>
-          <Field label={t('category')}>
-            <Select value={category} onChange={(e) => setCategory(e.target.value)}>
-              {alamiConfig.expenses.categories.map((c) => (
-                <option key={c} value={c}>
-                  {t(catKey[c])}
-                </option>
-              ))}
-            </Select>
-          </Field>
+        <div className="grid grid-cols-2 gap-2">
+          {QUICK_EXPENSES.map(([c, icon]) => (
+            <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)} className={pick(category === c)}>
+              <Ico name={icon} size={20} /> {t(catKey[c])}
+            </button>
+          ))}
         </div>
-        <Field label={t('paidBy')}>
-          <Select value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
-            <option value="shop_cash">{t('paidShopCash')}</option>
-            <option value="barber_pocket">{t('paidBarberPocket')}</option>
-          </Select>
+        <div>
+          <div className="label">{t('paidBy')}</div>
+          <div className="grid grid-cols-2 gap-2">
+            {(['shop_cash', 'barber_pocket'] as const).map((p) => (
+              <button key={p} type="button" aria-pressed={paidBy === p} onClick={() => setPaidBy(p)} className={pick(paidBy === p)}>
+                {t(p === 'shop_cash' ? 'paidShopCash' : 'paidBarberPocket')}
+              </button>
+            ))}
+          </div>
+        </div>
+        <Field label={`${t('description')} (${t('optional')})`}>
+          <Input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={120} />
         </Field>
         <Button
+          size="lg"
           className="w-full"
-          disabled={busy || !description.trim() || !(Number(amount) > 0)}
+          disabled={busy || !(Number(amount) > 0)}
           onClick={async () => {
             setBusy(true);
-            const ok = await onSubmit({ description: description.trim(), amount: Number(amount), category, paidBy }).then(() => true, () => false);
+            const ok = await onSubmit({ description: description.trim() || t(catKey[category]), amount: Number(amount), category, paidBy }).then(() => true, () => false);
             setBusy(false);
             return ok;
           }}

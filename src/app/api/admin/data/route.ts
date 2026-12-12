@@ -1,4 +1,6 @@
 import { handler, ok, requireAdmin } from '@/lib/server/http';
+import { after } from 'next/server';
+import { sweep } from '@/lib/server/autoflow';
 import { db, must } from '@/lib/server/supabase';
 import { loadBarberDays, today, toPublicDay } from '@/lib/server/data';
 import type { Barber, Branch } from '@/lib/types';
@@ -8,7 +10,8 @@ export const dynamic = 'force-dynamic';
 /** Everything the owner dashboard manages (catalog, staff, logs, archives, live status). */
 export const GET = handler(async () => {
   await requireAdmin();
-  const [branches, barbers, services, offers, logs, expenses, archives, daysOff, reqs, games, products, mismatches, redemptions, credits, moves, bonusRules, bonusPools, settings, complaints, reviews] = await Promise.all([
+  after(() => sweep());
+  const [branches, barbers, services, offers, logs, expenses, archives, daysOff, reqs, games, products, mismatches, redemptions, credits, moves, bonusRules, bonusPools, settings, complaints, reviews, handovers, attendance] = await Promise.all([
     db().from('branches').select('*').order('created_at'),
     db().from('barbers').select('*').eq('is_active', true).order('chair_number'), // pin_hash stripped below
     db().from('service_bubbles').select('*').order('sort_order'),
@@ -34,6 +37,9 @@ export const GET = handler(async () => {
     db().from('complaints').select('*, ticket:queue_tickets(client_phone,queue_number,ticket_code,service_date)').order('created_at', { ascending: false }).limit(300),
     // reviews (المراجعات): rating + comment + what the customer said he paid
     db().from('queue_tickets').select('id,barber_id,branch_id,client_name,client_phone,rating,feedback,paid_claim,paid_mismatch,service_date,finished_at').not('rating', 'is', null).order('finished_at', { ascending: false, nullsFirst: false }).limit(200),
+    // balances to hand over in cash + today's arrivals (migration 016)
+    db().from('bank_transfers').select('id,from_barber,amount,created_at').eq('status', 'due').order('created_at'),
+    db().from('attendance').select('barber_id,check_in_at,minutes,kind,amount,refunded_at').eq('work_date', today()),
   ]);
   const opt = <T,>(r: { data: T[] | null; error: unknown }) => (r.error ? [] : (r.data ?? []));
   // recorded price of each reviewed turn (to compare with what the customer said)
@@ -43,7 +49,7 @@ export const GET = handler(async () => {
     : [];
   const priceOf = Object.fromEntries(recorded.map((x) => [x.ticket_id, Number(x.final_price)]));
   const br = must(branches) as Branch[];
-  const bb = (must(barbers) as (Barber & { pin_hash?: string })[]).map(({ pin_hash: _p, ...b }) => (void _p, b as Barber));
+  const bb = (must(barbers) as (Barber & { pin_hash?: string; bank_pin_hash?: string })[]).map(({ pin_hash: _p, bank_pin_hash: _b, ...b }) => (void _p, void _b, { ...b, has_bank_password: !!_b } as Barber));
 
   // Live status per branch
   const live: Record<string, ReturnType<typeof toPublicDay>[]> = {};
@@ -75,6 +81,8 @@ export const GET = handler(async () => {
     productMoves: moves.error ? null : opt(moves),
     complaints: complaints.error ? null : opt(complaints),
     reviews: (revRows as Record<string, unknown>[]).map((r) => ({ ...r, recorded: priceOf[r.id as string] ?? null })),
+    handovers: opt(handovers),
+    attendance: opt(attendance),
     live,
   });
 });

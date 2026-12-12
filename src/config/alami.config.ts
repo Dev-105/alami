@@ -41,7 +41,7 @@ export const alamiConfig = {
       ring: 'ring-brand-500',
       soft: 'bg-brand-500/10 text-brand-700 dark:text-brand-300',
     },
-    themeColor: { dark: '#09090b', light: '#fafafa' },
+    themeColor: { dark: '#121110', light: '#faf9f6' },
   },
 
   storageKeys: {
@@ -59,22 +59,16 @@ export const alamiConfig = {
     serviceDefaultMinutes: 35,
     /** The customer can file a complaint about the barber from X minutes before the turn. */
     complaintOpensBeforeMinutes: 10,
-    /** The refresh button starts blinking X minutes after the last refresh (manual refresh only). */
-    refreshBlinkAfterMinutes: 10,
+    /** The refresh button blinks when the data is older than X minutes (the automatic refresh could not run). */
+    refreshBlinkAfterMinutes: 11,
     /** Called client gets this many minutes to show up before skip/removal. */
     graceMinutes: 10,
     /** Choices offered to the barber for the grace period. */
     graceOptions: [5, 10, 15, 20],
     /** Reuse numbers freed by cancelled / no-show tickets (smallest free number). */
     recycleQueueNumbers: true,
-    /** Manual refresh button cooldown (also used by the "No Internet" retry). */
-    refreshCooldownSeconds: 20,
-    /** Owner overview/stats: cached data is reused (no request at all) for this long, even across reloads. */
-    ownerLockSeconds: 20,
-    /** Customer salon / ticket screens: refresh + reload lock; returning after it fetches instantly. */
-    customerLockSeconds: 30,
-    /** Background auto refresh while the page is open. */
-    autoRefreshSeconds: 45,
+    /** One fetch when the app is opened, then one every X minutes while it is in front. */
+    autoRefreshMinutes: 10,
     /** No new clients within this buffer before an "away until end of day" block (30–45). */
     awayBufferMinutes: 40,
     /** Barber gets a closing alert when the queue end is within X minutes of closing (or past it). */
@@ -84,6 +78,36 @@ export const alamiConfig = {
     /** After closing time the barber may still call/start clients already in the queue for this long (no new walk-ins). */
     serveAfterCloseMinutes: 60,
   },
+
+  /** Punctuality – only when the owner switches "تسيير الوقت" ON. Measured from the barber's own start time. */
+  attendance: {
+    lateAfterMinutes: 5,
+    earlyFromMinutes: 5,
+    /** late: random hold [min, max] DH, always given back the same day */
+    lateHoldDh: [3, 4],
+    /** early: random bonus [min, max] DH, kept */
+    earlyBonusDh: [2, 3],
+    refundAfterHours: 3,
+    /** earliest check-in: X hours before the start time */
+    checkInOpensHours: 3,
+  },
+
+  /** Forgotten "بدا" / "سالا" (minutes after the expected time). */
+  autoFlow: {
+    /** customer alert: "your turn is close" */
+    approachingMinutes: 15,
+    /** client in the chair past the expected end: alert, then completed by the app */
+    finishAlertMinutes: 5,
+    finishAfterMinutes: 25,
+    /** first in line not started: alert, then (service time + X) taken out of the queue, no money */
+    startAlertMinutes: 5,
+    closeAfterMinutes: 30,
+    graceAlertMinutes: 2,
+  },
+
+  /** Barber's bank (/bank): the daily counter restarts at this hour. */
+  /** The day's total in the barber workspace starts again from 0 at this time (the bank keeps everything). */
+  payout: { counterResetsAt: '08:00' },
 
   /** Customer coins (النقاط) – identified by phone number. */
   loyalty: {
@@ -96,15 +120,6 @@ export const alamiConfig = {
     randomBonusMax: 5,
     /** Paid amount the customer confirms may differ from the recorded price by this much. */
     paidToleranceDh: 1,
-  },
-
-  /**
-   * Automatic refresh rules – no longer used: every screen refreshes ONLY when the user taps
-   * refresh; the button blinks when updates are ready (lib/updates.ts). Kept for reference.
-   */
-  autoRefresh: {
-    customer: { everySec: 5 * 60, maxCycles: 3 }, // then manual only
-    barber: { everySec: 3 * 60 * 60, maxCycles: 0 }, // every 3 hours, 0 = unlimited cycles
   },
 
   booking: {

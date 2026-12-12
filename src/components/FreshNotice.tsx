@@ -9,17 +9,15 @@ import { RefreshButton } from './RefreshButton';
 /**
  * Customer status line with the (simple) refresh control:
  *   "last update 10:42 · refresh"  – or – "latest info fetched (10:42)" right after a refresh.
- * The refresh link keeps the instant-disable, loading and cooldown behaviour.
+ * The refresh link keeps the instant-disable and loading behaviour.
  */
 export function FreshNotice({
   freshAt,
   fetchedAt,
-  cooldownLeft,
   onRefresh,
 }: {
   freshAt: number;
   fetchedAt: number;
-  cooldownLeft: number;
   onRefresh?: () => unknown;
 }) {
   const { t } = usePrefs();
@@ -52,7 +50,7 @@ export function FreshNotice({
       {onRefresh && !showFresh && (
         <>
           {fetchedAt > 0 && <span aria-hidden>·</span>}
-          <RefreshButton plain onClick={onRefresh} left={cooldownLeft} since={fetchedAt} />
+          <RefreshButton plain onClick={onRefresh} since={fetchedAt} />
         </>
       )}
     </div>

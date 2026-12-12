@@ -1,5 +1,5 @@
 'use client';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePrefs } from '@/components/Providers';
 import { Badge, Card, Field, Input, Select, Spinner, Stat } from '@/components/ui';
 import { useLiveData } from '@/lib/hooks';
@@ -43,6 +43,13 @@ const walletKey: Record<string, I18nKey> = {
   reimbursement: 'reimbursed',
   credit_hold: 'ledgerCreditHold',
   credit_paid: 'ledgerCreditPaid',
+  late_hold: 'ledgerLateHold',
+  late_refund: 'ledgerLateRefund',
+  early_bonus: 'ledgerEarlyBonus',
+  transfer_out: 'ledgerTransferOut',
+  transfer_in: 'ledgerTransferIn',
+  owner_handover: 'ledgerHandover',
+  handover_return: 'ledgerHandoverReturn',
 };
 
 type Op =
@@ -73,8 +80,6 @@ export function LogsPanel({ data }: { data: AdminData }) {
 
   const live = useLiveData<ReportData>(`/api/admin/report?from=${day}&to=${day}${branchId ? `&branchId=${branchId}` : ''}`, {
     snapshotKey: `admin-ops:${day}:${branchId || 'all'}`,
-    cooldownSec: alamiConfig.timing.ownerLockSeconds,
-    manualOnly: true,
   });
   // header refresh button + any owner action (new admin data) → same fresh list
   const { refresh, reload } = live;
@@ -179,52 +184,42 @@ export function LogsPanel({ data }: { data: AdminData }) {
     const tone = o.kind === 'expense' ? 'text-red-600' : o.amount < 0 ? 'text-red-600' : 'text-emerald-600';
     const deleted = o.kind === 'expense' && o.deleted;
     return (
-      <Fragment key={o.id}>
-        <tr
-          className={cx('cursor-pointer border-t border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900', deleted && 'opacity-35')}
-          onClick={() => toggle(o.id)}
-          title={deleted ? t('deletedNotCounted') : undefined}
-        >
-          <td className="w-8 p-2 text-center">
-            <Ico name="chevron" size={13} className={cx('text-zinc-400 transition-transform', isOpen && 'rotate-180 text-brand-600')} />
-          </td>
-          <td className="num whitespace-nowrap p-2 text-xs">{fmtTime(o.at)}</td>
-          <td className="p-2">
-            <div className={cx('flex items-center gap-1.5 font-bold', deleted && 'line-through')}>
-              <span className="text-zinc-400">{icon}</span> {title}
-              {deleted && <Badge tone="red">{t('deletedTag')}</Badge>}
-              {hasPrev && o.kind === 'service' && (
-                <Badge tone="amber">
-                  <Ico name="history" size={11} /> {t('prevValues')}
-                </Badge>
-              )}
-            </div>
-            {sub && <div className="text-xs text-zinc-500">{sub}</div>}
-          </td>
-          <td className="p-2 text-xs">
-            {o.barberId ? names.barber[o.barberId] ?? '—' : <span className="text-zinc-400">{t('opsSalonLevel')}</span>}
-          </td>
-          <td className="p-2 text-xs font-bold">{by}</td>
-          <td className={cx('num whitespace-nowrap p-2 text-end font-black', tone)}>
+      <li key={o.id} className={cx(deleted && 'opacity-50')}>
+        <button type="button" aria-expanded={isOpen} onClick={() => toggle(o.id)} className="flex min-h-16 w-full items-center gap-3 py-2.5 text-start">
+          <span className="text-xl text-zinc-400">{icon}</span>
+          <span className="min-w-0 flex-1">
+            <span className={cx('block truncate text-base font-bold', deleted && 'line-through')}>{title}</span>
+            <span className="block truncate text-sm text-zinc-500">
+              <span className="num">{fmtTime(o.at)}</span> · {o.barberId ? (names.barber[o.barberId] ?? '—') : t('opsSalonLevel')}
+              {sub && <> · {sub}</>}
+            </span>
+            {(deleted || (hasPrev && o.kind === 'service')) && (
+              <Badge tone={deleted ? 'red' : 'amber'} className="mt-1">
+                {deleted ? t('deletedTag') : t('prevValues')}
+              </Badge>
+            )}
+          </span>
+          <span className={cx('num whitespace-nowrap text-lg font-black', tone)} dir="ltr">
             {o.amount > 0 ? '+' : '−'}
             {money(Math.abs(o.amount))}
-          </td>
-        </tr>
+          </span>
+          <Ico name="chevron" size={14} className={cx('shrink-0 text-zinc-400 transition-transform', isOpen && 'rotate-180')} />
+        </button>
         {isOpen && (
-          <tr className={cx('bg-zinc-50 dark:bg-zinc-900/60', deleted && 'opacity-50')}>
-            <td />
-            <td colSpan={5} className="p-3 text-xs">
-              <Details o={o} names={names.barber} />
-            </td>
-          </tr>
+          <div className="mb-3 rounded-2xl bg-zinc-100 p-3 text-sm dark:bg-zinc-800">
+            <div className="mb-1 text-zinc-500">
+              {t('opBy')}: <b className="text-zinc-900 dark:text-zinc-100">{by}</b>
+            </div>
+            <Details o={o} names={names.barber} />
+          </div>
         )}
-      </Fragment>
+      </li>
     );
   }
 
   return (
     <div className="space-y-3">
-      <Card className="grid gap-3 sm:grid-cols-3">
+      <Card className="space-y-3">
         <Field label={t('date')}>
           <div className="flex gap-1.5">
             <Input type="date" value={day} max={data.today} onChange={(e) => e.target.value && setDay(e.target.value)} dir="ltr" />
@@ -235,7 +230,8 @@ export function LogsPanel({ data }: { data: AdminData }) {
             )}
           </div>
         </Field>
-        <Field label={<><Ico name="filter" size={12} /> {t('barber')}</>}>
+        <div className={cx('grid gap-3', data.branches.length > 1 && 'grid-cols-2')}>
+        <Field label={t('barber')}>
           <Select value={barber} onChange={(e) => setBarber(e.target.value)}>
             <option value="">{t('opsAllByTime')}</option>
             <option value={GROUPED}>{t('opsGrouped')}</option>
@@ -246,7 +242,7 @@ export function LogsPanel({ data }: { data: AdminData }) {
             ))}
           </Select>
         </Field>
-        <Field label={t('branch')}>
+        {data.branches.length > 1 && <Field label={t('branch')}>
           <Select value={branchId} onChange={(e) => (setBranchId(e.target.value), setBarber((x) => (x === GROUPED || !x ? x : '')))}>
             <option value="">{t('allBranches')}</option>
             {data.branches.map((b) => (
@@ -255,7 +251,8 @@ export function LogsPanel({ data }: { data: AdminData }) {
               </option>
             ))}
           </Select>
-        </Field>
+        </Field>}
+        </div>
       </Card>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -268,43 +265,19 @@ export function LogsPanel({ data }: { data: AdminData }) {
 
       {!r && (live.error ? <Card className="text-red-600">{live.error.message}</Card> : <Spinner />)}
       {r && (
-        <Card className="overflow-x-auto p-0">
-          <table className="w-full text-sm">
-            <thead className="text-zinc-500">
-              <tr>
-                <th className="p-2" />
-                <th className="p-2 text-start">{t('time')}</th>
-                <th className="p-2 text-start">{t('opsOperation')}</th>
-                <th className="p-2 text-start">{t('barber')}</th>
-                <th className="p-2 text-start">{t('opBy')}</th>
-                <th className="p-2 text-end">{t('amount')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="p-6 text-center text-zinc-500">
-                    {t('opsEmpty')}
-                  </td>
-                </tr>
+        <Card>
+          {visible.length === 0 && <p className="py-6 text-center text-zinc-500">{t('opsEmpty')}</p>}
+          {groups.map((g) => (
+            <section key={g.key} className={cx(g.title && 'pb-4')}>
+              {g.title && (
+                <h2 className="flex items-center gap-2 rounded-xl bg-brand-500/15 px-3 py-2 text-lg font-black">
+                  <Ico name="barber" /> <span className="flex-1">{g.title}</span>
+                  <span className="num text-base">{money(sum(g.rows.filter((o) => !(o.kind === 'expense' && o.deleted)), (o) => o.amount))}</span>
+                </h2>
               )}
-              {groups.map((g) => (
-                <Fragment key={g.key}>
-                  {g.title && (
-                    <tr className="border-t-2 border-brand-500/50 bg-brand-500/10">
-                      <td colSpan={6} className="p-2 font-black">
-                        <Ico name="barber" /> {g.title}
-                        <span className="num ms-2 text-xs font-bold text-zinc-500">
-                          {g.rows.length} · {money(sum(g.rows.filter((o) => !(o.kind === 'expense' && o.deleted)), (o) => o.amount))}
-                        </span>
-                      </td>
-                    </tr>
-                  )}
-                  {g.rows.map(row)}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
+              <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">{g.rows.map(row)}</ul>
+            </section>
+          ))}
         </Card>
       )}
     </div>

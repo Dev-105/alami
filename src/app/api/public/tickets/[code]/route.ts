@@ -21,6 +21,9 @@ import type { QueueTicket, StoreProduct } from '@/lib/types';
 import { gamesFor, playGame } from '@/lib/server/games';
 import { applyCoins, serviceCoins } from '@/lib/server/loyalty';
 import { redemptionCode } from '@/lib/server/redemptions';
+import { after } from 'next/server';
+import { sweep } from '@/lib/server/autoflow';
+import { getFeatures } from '@/lib/server/features';
 import { complaintOpensAt, ticketView } from '@/lib/server/ticketView';
 
 export const dynamic = 'force-dynamic';
@@ -35,6 +38,7 @@ export const GET = handler(async (_req: Request, ctx: { params: Promise<{ code: 
   const { code } = await ctx.params;
   await expireGrace(true); // an expired call shows as such right away (and unlocks the client)
   const ticket = await findTicket(code);
+  after(() => sweep());
   return ok(await ticketView(ticket));
 });
 
@@ -45,6 +49,7 @@ export const POST = handler(async (req: Request, ctx: { params: Promise<{ code: 
   const ticket = await findTicket(code);
 
   // ---- games / feedback / points store (work outside the waiting states too)
+  if ((body.action === 'play' || body.action === 'redeem') && !(await getFeatures()).points) throw new HttpError(403, 'POINTS_OFF');
   if (body.action === 'play') return ok(await playGame(ticket, str(body.gameId, 64), { answers: body.answers, pick: body.pick }));
 
   if (body.action === 'complaint') {
@@ -79,7 +84,7 @@ export const POST = handler(async (req: Request, ctx: { params: Promise<{ code: 
     const recorded = Number(tx.final_price);
     const match = Number.isFinite(paid) && Math.abs(paid - recorded) <= alamiConfig.loyalty.paidToleranceDh;
     let coins = 0;
-    if (match && ticket.customer_id) {
+    if (match && ticket.customer_id && (await getFeatures()).points) {
       coins = serviceCoins(recorded);
       await applyCoins(ticket.customer_id, coins, 'service', ticket.id, null);
     }

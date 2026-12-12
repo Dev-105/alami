@@ -7,7 +7,7 @@ import { TopBar } from '@/components/TopBar';
 import { usePrefs } from '@/components/Providers';
 import { NetworkBanner } from '@/components/NetworkBanner';
 import { QueueTimeline } from '@/components/QueueTimeline';
-import { ActionButton, Badge, Button, Card, Modal, Spinner } from '@/components/ui';
+import { ActionButton, Badge, Button, Card, Fold, Modal, Spinner } from '@/components/ui';
 import { useLiveData, useNow } from '@/lib/hooks';
 import { alamiConfig } from '@/config/alami.config';
 import { FreshNotice } from '@/components/FreshNotice';
@@ -26,6 +26,7 @@ import { Ico, serviceIcon } from '@/components/Icon';
 import { AddToCalendarPill } from '@/components/AddToCalendar';
 import { GamesPanel, LoyaltyPanel, type LoyaltyInfo, type PublicGame } from '@/components/customer/Fun';
 import { ComplaintButton } from '@/components/customer/Complaint';
+import { ShareSalon } from '@/components/customer/ShareSalon';
 import { CoinsPill, rememberWalletTicket } from '@/components/customer/Store';
 import type { CalEvent } from '@/lib/calendar';
 
@@ -78,8 +79,6 @@ export default function TicketPage() {
   const { t, lang, errText, toast } = usePrefs();
   const live = useLiveData<TicketData>(`/api/public/tickets/${code}`, {
     snapshotKey: `ticket-${code}`,
-    cooldownSec: alamiConfig.timing.customerLockSeconds, // refresh button locked 30 s (survives reloads)
-    manualOnly: true, // cached state until the client taps refresh…
   });
   const now = useNow(15_000);
   const [url, setUrl] = useState('');
@@ -211,8 +210,8 @@ export default function TicketPage() {
         <CoinsPill />
       </TopBar>
       <main className="mx-auto max-w-xl space-y-4 px-4 pb-64 pt-5">
-        <NetworkBanner variant="client" offline={live.offline} onRetry={live.refresh} cooldownLeft={live.cooldownLeft} />
-        {!live.offline && <FreshNotice freshAt={live.freshAt} fetchedAt={live.fetchedAt} cooldownLeft={live.cooldownLeft} onRefresh={live.refresh} />}
+        <NetworkBanner variant="client" offline={live.offline} onRetry={live.refresh} />
+        {!live.offline && <FreshNotice freshAt={live.freshAt} fetchedAt={live.fetchedAt} onRefresh={live.refresh} />}
         {customerPush && <NotifyPrompt target={customerPush} />}
         {live.error && <Card className="text-center font-bold text-red-600">{errText(live.error)}</Card>}
         {!d && live.loading && <Spinner />}
@@ -221,7 +220,7 @@ export default function TicketPage() {
           <>
             <Card className="relative overflow-hidden text-center">
               <div className="text-sm font-bold text-zinc-500">{requested || d.ticket.status === 'rejected' ? t('yourRequest') : t('yourTicket')}</div>
-              <div className="num anim-pop my-1 text-7xl font-black text-brand-600 dark:text-brand-400">
+              <div className="num anim-pop my-1 text-8xl font-black text-brand-600 dark:text-brand-400">
                 {requested ? <Ico name="hourglass" size={56} /> : d.ticket.status === 'rejected' ? <Ico name="x" size={56} /> : d.ticket.number}
               </div>
               <div className="text-lg font-extrabold">{d.ticket.name}</div>
@@ -230,7 +229,7 @@ export default function TicketPage() {
               </div>
               <div
                 className={cx(
-                  'mx-auto mt-3 inline-block rounded-full px-4 py-1.5 text-sm font-black',
+                  'mx-auto mt-3 inline-block rounded-full px-5 py-2 text-base font-black',
                   d.ticket.status === 'called' && 'animate-pulse bg-brand-500 text-zinc-950',
                   d.ticket.status === 'in_service' && 'bg-emerald-600 text-white',
                   d.ticket.status === 'waiting' && 'bg-zinc-200 dark:bg-zinc-800',
@@ -298,18 +297,19 @@ export default function TicketPage() {
             )}
 
             {active && d.est && (
-              <div className="grid grid-cols-3 gap-2">
-                <EstBox label={t('baseEstimate')} value={fmtTime(d.ticket.base_estimated_at)} />
-                <EstBox label={t('liveEstimate')} value={fmtTime(d.ticket.status === 'in_service' ? d.est.endAt : d.est.startAt)} strong />
-                <EstBox label={t('earlyPossible')} icon="bolt" value={fmtTime(d.est.earlyAt)} />
-              </div>
+              <Card className="space-y-1 border-2 border-brand-500 text-center">
+                <div className="text-lg font-bold">{t(d.ticket.status === 'in_service' ? 'liveEstimate' : 'yourTimeIs')}</div>
+                <div className="num text-6xl font-black" dir="ltr">~{fmtTime(d.ticket.status === 'in_service' ? d.est.endAt : d.est.startAt)}</div>
+                {d.ticket.status !== 'in_service' && (
+                  <>
+                    <div className="text-xl font-black">
+                      <Ico name="people" /> {t('peopleAhead', { n: d.peopleAhead })}
+                    </div>
+                    <div className="text-base text-zinc-500">{t('earlyMaybe', { t: fmtTime(d.est.earlyAt) })}</div>
+                  </>
+                )}
+              </Card>
             )}
-            {active && d.est && d.ticket.status !== 'in_service' && (
-              <p className="text-center text-xs text-zinc-500">
-                <Ico name="people" /> {t('peopleAhead', { n: d.peopleAhead })} · <Ico name="bolt" /> {t('earlyHint')}
-              </p>
-            )}
-
             <div className="flex flex-wrap items-center justify-center gap-2">
               
               {requested && (
@@ -347,13 +347,15 @@ export default function TicketPage() {
             {d.loyalty && <LoyaltyPanel code={d.ticket.code} info={d.loyalty} onChange={live.reload} />}
 
             {active && !requested && (
-              <Card>
-                <h3 className="mb-3 font-extrabold">{t('timeline')}</h3>
+              <Fold icon="people" title={t('showQueue')}>
                 <QueueTimeline queue={d.day.queue} blocks={d.day.blocks} highlightId={d.ticket.id} closeAt={d.day.closeAt} />
-              </Card>
+              </Fold>
             )}
 
-            <Card className="flex flex-col items-center gap-2">
+            {/* a friend can scan the salon's QR without leaving this ticket */}
+            <ShareSalon name={d.branch.name} slug={d.branch.slug} />
+            <Fold icon="qr" title={t('shareTicket')}>
+              <div className="flex flex-col items-center gap-2">
               <div className="rounded-xl bg-white p-3">{url && <QRCodeSVG value={url} size={160} />}</div>
               <div className="text-sm font-semibold text-zinc-500">{t('scanToFollow')}</div>
               <div className="num font-mono text-lg font-black tracking-widest">{d.ticket.code}</div>
@@ -362,7 +364,8 @@ export default function TicketPage() {
                   <Ico name="share" /> {t('shareTicket')}
                 </Button>
               )}
-            </Card>
+              </div>
+            </Fold>
 
             {active ? (
               <p className="flex items-center justify-center gap-1.5 text-center text-xs text-zinc-500">
@@ -371,7 +374,7 @@ export default function TicketPage() {
             ) : (
               <div className="text-center">
                 <Link href={`/salon/${d.branch.slug}`}>
-                  <Button>
+                  <Button size="lg" className="w-full">
                     <Ico name="ticket" /> {t('takeNewTicket')}
                   </Button>
                 </Link>
@@ -422,15 +425,5 @@ export default function TicketPage() {
         </div>
       </Modal>
     </>
-  );
-}
-
-function EstBox({ label, value, strong, icon }: { label: string; value: string; strong?: boolean; icon?: 'bolt' | 'clock' }) {
-  return (
-    <div className={cx('rounded-2xl border p-3 text-center', strong ? 'border-brand-500 bg-brand-500/10' : 'border-zinc-200 dark:border-zinc-800')}>
-      <div className="flex items-center justify-center gap-1 text-[11px] font-bold text-zinc-500">{icon && <Ico name={icon} size={11} className="text-brand-500" />}{label}</div>
-      <div className="num mt-1 text-2xl font-black">{value}</div>
-      <div className="text-[10px] text-zinc-500">~</div>
-    </div>
   );
 }

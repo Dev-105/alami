@@ -9,21 +9,18 @@ import { useNow } from '@/lib/hooks';
 import { alamiConfig } from '@/config/alami.config';
 
 /**
- * Manual refresh with a visible cooldown (config: timing.*LockSeconds).
- * Disabled + spinning the instant it is clicked (before any network latency),
- * ignores repeated clicks until the fetch ends, then shows the cooldown countdown.
+ * Refresh now. Disabled + spinning the instant it is clicked (before any network latency),
+ * ignores repeated clicks until the fetch ends.
  */
 export function RefreshButton({
   onClick,
-  left,
   label,
   small,
   plain,
   since,
 }: {
   onClick: () => unknown;
-  left: number;
-  /** last successful refresh (ms); the button blinks only 10 minutes after it */
+  /** last successful refresh (ms); the button blinks when the data is too old */
   since?: number;
   label?: string;
   small?: boolean;
@@ -32,9 +29,9 @@ export function RefreshButton({
 }) {
   const { t } = usePrefs();
   const { pending, run } = usePending();
-  const locked = pending || left > 0;
-  // manual refresh only (customer, barber, owner): the button starts blinking once 10 minutes
-  // have passed since the last refresh; a dot is added when news is known (push / online / day)
+  const locked = pending;
+  // the data refreshes by itself; blinking means that could not happen for a while.
+  // A dot is added when news is known (push / online / day)
   const [mountedAt] = useState(() => Date.now());
   const [clickedAt, setClickedAt] = useState(0);
   useEffect(() => setClickedAt(0), [since]);
@@ -65,7 +62,7 @@ export function RefreshButton({
       title={ready ? t('updatesReady') : undefined}
     >
       <Ico name="refresh" className={cx(pending && 'animate-spin')} />
-      {pending ? t('refreshing') : left > 0 ? t('refreshIn', { s: left }) : label || t('refresh')}
+      {pending ? t('refreshing') : label || t('refresh')}
       {pendingNews && <span className="refresh-dot" aria-label={t('updatesReady')} />}
     </button>
   );
